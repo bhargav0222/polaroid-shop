@@ -4,6 +4,7 @@ import Stage2DetailsUpload from './components/Stage2DetailsUpload';
 import Stage3PaymentCutoff from './components/Stage3PaymentCutoff';
 import OrderConfirmationModal from './components/OrderConfirmationModal';
 import AdminLoginModal from './components/AdminLoginModal';
+import OfflinePdfGenerator from './components/OfflinePdfGenerator';
 
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 import {
@@ -149,7 +150,7 @@ function TrackOrderModal({ onClose }) {
 }
 
 /* ===================== HERO / LANDING PAGE ===================== */
-function LandingHero({ cutoffInfo, onStartOrder, onAdminClick, onGoHome }) {
+function LandingHero({ cutoffInfo, onStartOrder, onAdminClick, onGoHome, onOpenOffline }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showTrackModal, setShowTrackModal] = useState(false);
 
@@ -187,8 +188,24 @@ function LandingHero({ cutoffInfo, onStartOrder, onAdminClick, onGoHome }) {
             </div>
           </div>
 
-          {/* Right Actions — Instagram + Track Order + Admin */}
+          {/* Right Actions — Instant PDF + Instagram + Track Order + Admin */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+
+            {/* Instant Offline PDF Generator Button */}
+            <button
+              onClick={onOpenOffline}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 6,
+                padding: '9px 16px', borderRadius: 12,
+                background: 'linear-gradient(135deg, rgba(236,72,153,0.2), rgba(245,158,11,0.2))',
+                border: '1px solid rgba(245,158,11,0.4)',
+                color: '#fbbf24', fontSize: '0.82rem', fontWeight: 800,
+                cursor: 'pointer', transition: 'all 0.25s ease'
+              }}
+            >
+              <Zap size={14} color="#fbbf24" />
+              ⚡ Instant PDF Generator
+            </button>
 
             {/* Instagram Profile Redirect Button */}
             <a
@@ -314,15 +331,39 @@ function LandingHero({ cutoffInfo, onStartOrder, onAdminClick, onGoHome }) {
             </p>
 
             {/* CTA Buttons */}
-            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 40 }}>
-              <button className="btn-primary animate-glow-pulse" onClick={scrollToOrder} style={{ fontSize: '1rem', padding: '16px 32px' }}>
-                <Camera size={18} />
-                Start Ordering Polaroids
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 20 }}>
+              <button
+                className="btn-primary animate-glow-pulse"
+                onClick={onOpenOffline}
+                style={{
+                  fontSize: '1.02rem', padding: '16px 32px',
+                  background: 'linear-gradient(135deg, #ec4899, #f59e0b)'
+                }}
+              >
+                <Zap size={18} />
+                ⚡ Instant A4 PDF Generator (Offline Mode)
               </button>
-              <button className="btn-secondary" style={{ fontSize: '0.92rem' }}>
-                <CheckCircle2 size={16} color="#10b981" />
-                View Sample Prints
+
+              <button
+                className="btn-secondary"
+                onClick={() => {
+                  alert('Online checkout is currently paused for maintenance. Please use the Instant A4 PDF Generator to upload and download your prints directly!');
+                }}
+                style={{ fontSize: '0.9rem', padding: '14px 22px', opacity: 0.8 }}
+              >
+                <Clock size={16} color="#fbbf24" />
+                Campus Orders (Paused)
               </button>
+            </div>
+
+            {/* Offline Studio Active Notice */}
+            <div style={{
+              padding: '10px 16px', borderRadius: 12, marginBottom: 32, maxWidth: 500,
+              background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)',
+              display: 'flex', alignItems: 'center', gap: 10, color: '#fbbf24', fontSize: '0.78rem'
+            }}>
+              <Sparkles size={16} style={{ flexShrink: 0 }} />
+              <span><strong>Offline Mode Ready:</strong> Upload any photos, crop them, and download print-ready 300 DPI A4 sheets instantly!</span>
             </div>
 
             {/* Delivery Banner */}
@@ -672,6 +713,14 @@ export default function App() {
     );
   }
 
+  if (view === 'offline') {
+    return (
+      <div style={{ minHeight: '100vh', background: 'var(--bg-primary)' }}>
+        <OfflinePdfGenerator onBack={() => setView('landing')} />
+      </div>
+    );
+  }
+
   if (view === 'checkout') {
     return <CheckoutFlow cutoffInfo={cutoffInfo} onGoHome={() => setView('landing')} />;
   }
@@ -680,7 +729,8 @@ export default function App() {
     <>
       <LandingHero
         cutoffInfo={cutoffInfo}
-        onStartOrder={() => setView('checkout')}
+        onStartOrder={() => setView('offline')}
+        onOpenOffline={() => setView('offline')}
         onAdminClick={handleAdminClick}
         onGoHome={() => setView('landing')}
       />

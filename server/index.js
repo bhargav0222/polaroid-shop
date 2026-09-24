@@ -186,6 +186,48 @@ app.get('/api/orders/track', async (req, res) => {
   }
 });
 
+// ── Instant / Offline A4 PDF Generator (Zero-setup instant download) ──────────
+app.post('/api/generate-pdf',
+  memUpload.array('photos', 50),
+  async (req, res) => {
+    try {
+      const files = req.files;
+      if (!files || files.length === 0) {
+        return res.status(400).json({ error: 'Please upload at least one photo.' });
+      }
+
+      const packageType = sanitizeString(req.body.packageType) || 'Small Pack';
+      let captions = [];
+      try {
+        captions = JSON.parse(req.body.captions || '[]');
+      } catch {
+        captions = [];
+      }
+
+      const photos = files.map((file, idx) => ({
+        buffer: file.buffer,
+        originalName: file.originalname,
+        caption: captions[idx] || ''
+      }));
+
+      const tempOrder = {
+        id: 'PRINT-' + Math.floor(1000 + Math.random() * 9000),
+        package_type: packageType,
+        package_quantity: photos.length
+      };
+
+      const pdfBuffer = await generateOrderA4Pdf(tempOrder, photos, null);
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename=Polaroid_Print_Sheet_${tempOrder.id}.pdf`);
+      res.send(pdfBuffer);
+    } catch (err) {
+      console.error('Instant PDF generation error:', err);
+      res.status(500).json({ error: 'Failed to generate PDF: ' + err.message });
+    }
+  }
+);
+
 // ── Submit Order ──────────────────────────────────────────────────────────────
 app.post('/api/orders',
   orderSubmissionLimiter,
