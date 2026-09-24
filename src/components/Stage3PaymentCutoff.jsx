@@ -108,7 +108,12 @@ export default function Stage3PaymentCutoff({
       fd.append('paymentScreenshot', screenshotFile, screenshotFile.name);
 
       const res = await fetch('/api/orders', { method: 'POST', body: fd });
-      const data = await res.json();
+      let data = null;
+      try {
+        data = await res.json();
+      } catch (parseErr) {
+        throw new Error(`Server returned status ${res.status}. Please check your connection or file size.`);
+      }
 
       if (!res.ok || !data.success) throw new Error(data.error || 'Submission failed.');
 

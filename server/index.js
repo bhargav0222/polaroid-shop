@@ -56,7 +56,7 @@ const {
 // Use memory storage — we manually route to Cloudinary or Google Drive
 const memUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024, files: 25 },
+  limits: { fileSize: 35 * 1024 * 1024, files: 25 },
   fileFilter: (req, file, cb) => {
     const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
     if (allowed.includes(file.mimetype.toLowerCase())) cb(null, true);
@@ -70,8 +70,8 @@ const app = express();
 app.use(compression());
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors());
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use(globalLimiter);
 
 // Serve Vite build in local/non-Vercel environments
@@ -425,6 +425,21 @@ app.get('/api/admin/orders/:id/download-zip', requireAdminAuth, async (req, res)
   } catch (err) {
     res.status(500).json({ error: 'Failed to access order files.' });
   }
+});
+
+// ── Error Handling Middleware (Always JSON) ──────────────────────────────────
+app.use((err, req, res, next) => {
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ error: 'One or more of your photos exceed the 35MB upload limit. Please use a slightly smaller photo.' });
+    }
+    return res.status(400).json({ error: `Upload error: ${err.message}` });
+  }
+  if (err) {
+    console.error('Unhandled request error:', err);
+    return res.status(err.status || 500).json({ error: err.message || 'An error occurred while processing your request.' });
+  }
+  next();
 });
 
 // ── SPA Fallback (Express 4 wildcard syntax) ──────────────────────────────────
