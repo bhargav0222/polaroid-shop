@@ -214,7 +214,8 @@ async function createOrderFolder(orderId, customerName, dateStr) {
   // ── 2. Order folder (always new) ─────────────────────────────────────────
   // Sanitise customer name: replace spaces/special chars with underscores
   const safeName = customerName.replace(/[^a-zA-Z0-9]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
-  const orderFolderName = `POL-${orderId}_${safeName}`;
+  const cleanPrefix = orderId.startsWith('POL-') ? orderId : `POL-${orderId}`;
+  const orderFolderName = `${cleanPrefix}_${safeName}`;
 
   const orderFolderId = await createDriveFolder(orderFolderName, dateFolderId);
 

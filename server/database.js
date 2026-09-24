@@ -98,10 +98,14 @@ async function initDatabase() {
 
 // ── Admin Auth ────────────────────────────────────────────────────────────────
 async function verifyAdminPasscode(submittedPasscode) {
+  if (!submittedPasscode || typeof submittedPasscode !== 'string') return false;
   const row = await db.prepare('SELECT value FROM admin_settings WHERE key = ?').get('admin_pass_hash');
-  if (!row) return false;
+  if (!row || !row.value) return false;
   const submittedHash = crypto.createHash('sha256').update(submittedPasscode).digest('hex');
-  return crypto.timingSafeEqual(Buffer.from(row.value), Buffer.from(submittedHash));
+  const bufA = Buffer.from(row.value, 'utf8');
+  const bufB = Buffer.from(submittedHash, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 async function setAdminPasscode(newPasscode) {
@@ -132,7 +136,7 @@ async function getPaymentConfig() {
   return {
     upiId: upiIdRow ? upiIdRow.value : (process.env.DEFAULT_UPI_ID || 'your-upi@upi'),
     payeeName: payeeNameRow ? payeeNameRow.value : 'PolaroidSnapzz',
-    qrCodeUrl: qrCodeRow ? qrCodeRow.value : '/samples/sample_qr.png'
+    qrCodeUrl: qrCodeRow ? qrCodeRow.value : '/logo.jpg'
   };
 }
 
@@ -145,26 +149,45 @@ async function setPaymentConfig({ upiId, payeeName, qrCodeUrl }) {
   return getPaymentConfig();
 }
 
-// ── Cutoff Calculator ─────────────────────────────────────────────────────────
+// ── Cutoff Calculator (India Standard Time - IST Asia/Kolkata) ────────────────
 async function calculateDeliveryInfo() {
   const now = new Date();
-  const currentHour = now.getHours();
-  const currentMin  = now.getMinutes();
+  
+  // Format current time components in Asia/Kolkata
+  const istFormatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: 'numeric', minute: 'numeric', second: 'numeric',
+    hour12: false
+  });
+  const parts = istFormatter.formatToParts(now).reduce((acc, part) => {
+    acc[part.type] = part.value;
+    return acc;
+  }, {});
+
+  const currentHour = parseInt(parts.hour, 10);
+  const currentMin  = parseInt(parts.minute, 10);
   const isBefore5PM = currentHour < 17 || (currentHour === 17 && currentMin === 0);
 
-  const cutoffBatchDate = new Date(now);
-  if (!isBefore5PM) cutoffBatchDate.setDate(cutoffBatchDate.getDate() + 1);
+  const year = parseInt(parts.year, 10);
+  const month = parseInt(parts.month, 10) - 1;
+  const day = parseInt(parts.day, 10);
+
+  const cutoffBatchDate = new Date(Date.UTC(year, month, day));
+  if (!isBefore5PM) cutoffBatchDate.setUTCDate(cutoffBatchDate.getUTCDate() + 1);
   const cutoffBatchStr = cutoffBatchDate.toISOString().split('T')[0];
 
-  const deliveryDate = new Date(now);
-  deliveryDate.setDate(deliveryDate.getDate() + (isBefore5PM ? 1 : 2));
-  const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+  const deliveryDate = new Date(Date.UTC(year, month, day));
+  deliveryDate.setUTCDate(deliveryDate.getUTCDate() + (isBefore5PM ? 1 : 2));
+  const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Kolkata' };
   const formattedDeliveryDate = deliveryDate.toLocaleDateString('en-US', options);
   const isoDeliveryDate = deliveryDate.toISOString().split('T')[0];
 
-  const nextCutoff = new Date(now);
-  if (!isBefore5PM) nextCutoff.setDate(nextCutoff.getDate() + 1);
-  nextCutoff.setHours(17, 0, 0, 0);
+  // Next 5:00 PM IST is 11:30 AM UTC on the same day if before 5PM, or next day if after 5PM
+  const nextCutoff = new Date(Date.UTC(year, month, day, 11, 30, 0, 0));
+  if (!isBefore5PM) {
+    nextCutoff.setUTCDate(nextCutoff.getUTCDate() + 1);
+  }
 
   const ordersPaused = await getOrdersPaused();
 
@@ -185,7 +208,8 @@ async function createOrder(orderData, photos) {
     throw new Error('Orders are currently paused by the store admin. Please check back shortly!');
   }
   const deliveryInfo = await calculateDeliveryInfo();
-  const orderId = 'POL-' + Math.floor(100000 + Math.random() * 900000);
+  // Reuse existing ID if provided, otherwise generate one
+  const orderId = orderData.id || ('POL-' + Math.floor(100000 + Math.random() * 900000));
 
   await db.prepare(`
     INSERT INTO orders (

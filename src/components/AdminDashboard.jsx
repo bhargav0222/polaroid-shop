@@ -827,7 +827,12 @@ export default function AdminDashboard({ adminToken, onLogout }) {
                           </div>
                           {order.payment_screenshot && (
                             <button
-                              onClick={() => setSelectedScreenshot(`/uploads/${order.payment_screenshot}`)}
+                              onClick={() => {
+                                const src = (order.payment_screenshot?.startsWith('http') || order.payment_screenshot?.startsWith('/'))
+                                  ? order.payment_screenshot
+                                  : `/uploads/${order.payment_screenshot}`;
+                                setSelectedScreenshot(src);
+                              }}
                               style={{
                                 marginTop: 8, padding: '5px 10px', borderRadius: 8,
                                 background: 'rgba(236,72,153,0.12)', border: '1px solid rgba(236,72,153,0.3)',
@@ -889,7 +894,13 @@ export default function AdminDashboard({ adminToken, onLogout }) {
                             </button>
 
                             <button
-                              onClick={() => handleDownloadZip(order.id, order.customer_name)}
+                              onClick={() => {
+                                if (order.drive_folder_link) {
+                                  window.open(order.drive_folder_link, '_blank');
+                                } else {
+                                  handleDownloadZip(order.id, order.customer_name);
+                                }
+                              }}
                               style={{
                                 padding: '6px 12px', borderRadius: 10, border: '1px solid rgba(16,185,129,0.3)',
                                 background: 'rgba(16,185,129,0.12)',
@@ -897,7 +908,7 @@ export default function AdminDashboard({ adminToken, onLogout }) {
                                 cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5
                               }}
                             >
-                              <Download size={13} /> Download ZIP
+                              <ExternalLink size={13} /> {order.drive_folder_link ? 'Open Google Drive' : 'Download ZIP'}
                             </button>
 
                             <button
@@ -1010,7 +1021,11 @@ export default function AdminDashboard({ adminToken, onLogout }) {
               {selectedOrderPhotos.map((photo, i) => (
                 <div key={i} style={{ borderRadius: 12, overflow: 'hidden', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', padding: 6, textAlign: 'center' }}>
                   <img
-                    src={`/uploads/${photo.filename}`}
+                    src={
+                      photo.filename?.startsWith('http') || photo.filename?.startsWith('/')
+                        ? photo.filename
+                        : `/uploads/${photo.filename}`
+                    }
                     alt={photo.original_name}
                     onError={e => {
                       e.target.onerror = null;

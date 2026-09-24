@@ -4,6 +4,23 @@ const cors = require('cors');
 const helmet = require('helmet');
 const path = require('path');
 const fs = require('fs');
+
+// Auto-load .env in local development if present
+const envPath = path.join(__dirname, '..', '.env');
+if (fs.existsSync(envPath)) {
+  const envContent = fs.readFileSync(envPath, 'utf8');
+  envContent.split('\n').forEach(line => {
+    const trimmed = line.trim();
+    if (trimmed && !trimmed.startsWith('#') && trimmed.includes('=')) {
+      const idx = trimmed.indexOf('=');
+      const key = trimmed.slice(0, idx).trim();
+      const val = trimmed.slice(idx + 1).trim();
+      if (!process.env[key]) {
+        process.env[key] = val.replace(/^["']|["']$/g, '');
+      }
+    }
+  });
+}
 const archiver = require('archiver');
 const multer = require('multer');
 const jwt = require('jsonwebtoken');
@@ -144,19 +161,25 @@ app.post('/api/admin/payment-config',
 app.get('/api/orders/track', async (req, res) => {
   try {
     const q = sanitizeString(req.query.q || '').trim();
-    if (!q) return res.status(400).json({ error: 'Please provide an Order ID or phone number.' });
+    if (!q) return res.status(400).json({ error: 'Please provide an Order ID or 10-digit phone number.' });
 
-    let order = await db.prepare(
-      'SELECT id, customer_name, package_type, package_quantity, status, expected_delivery_date, cutoff_batch, created_at FROM orders WHERE id = ?'
-    ).get(q.toUpperCase());
-
-    if (!order) {
+    let order = null;
+    if (q.toUpperCase().startsWith('POL-')) {
       order = await db.prepare(
-        'SELECT id, customer_name, package_type, package_quantity, status, expected_delivery_date, cutoff_batch, created_at FROM orders WHERE contact_no LIKE ? ORDER BY created_at DESC LIMIT 1'
-      ).get(`%${q}%`);
+        'SELECT id, customer_name, package_type, package_quantity, status, expected_delivery_date, cutoff_batch, created_at FROM orders WHERE id = ?'
+      ).get(q.toUpperCase());
+    } else {
+      // Require phone number to have at least 10 digits to prevent privacy leaks with single-digit queries
+      const cleanPhone = q.replace(/\D/g, '');
+      if (cleanPhone.length < 10) {
+        return res.status(400).json({ error: 'Please provide a valid 10-digit mobile number or full Order ID.' });
+      }
+      order = await db.prepare(
+        'SELECT id, customer_name, package_type, package_quantity, status, expected_delivery_date, cutoff_batch, created_at FROM orders WHERE contact_no = ? ORDER BY created_at DESC LIMIT 1'
+      ).get(cleanPhone);
     }
 
-    if (!order) return res.status(404).json({ error: `No order found for "${q}".` });
+    if (!order) return res.status(404).json({ error: `No order found for "${q}". Please check your details.` });
     res.json({ order });
   } catch (err) {
     res.status(500).json({ error: 'Failed to look up order.' });
@@ -164,11 +187,6 @@ app.get('/api/orders/track', async (req, res) => {
 });
 
 // ── Submit Order ──────────────────────────────────────────────────────────────
-// Flow:
-//   1. Receive all files in memory (multer memoryStorage)
-//   2. Upload payment screenshot → Cloudinary (for admin dashboard display)
-//   3. Upload photos + generate PDF → Google Drive (for printing)
-//   4. Save order text data → Turso DB
 app.post('/api/orders',
   orderSubmissionLimiter,
   memUpload.fields([{ name: 'photos', maxCount: 20 }, { name: 'paymentScreenshot', maxCount: 1 }]),
@@ -193,6 +211,16 @@ app.post('/api/orders',
         return res.status(400).json({ error: 'All fields (Name, College, Reg No, Contact, UTR) are required.' });
       }
 
+      // Validate UTR format and check for duplicate submissions
+      const cleanUtr = utrNumber.replace(/\D/g, '');
+      if (cleanUtr.length !== 12) {
+        return res.status(400).json({ error: 'Please enter a valid 12-digit UTR transaction number.' });
+      }
+      const existingUtr = await db.prepare('SELECT id FROM orders WHERE utr_number = ?').get(cleanUtr);
+      if (existingUtr) {
+        return res.status(400).json({ error: `UTR ${cleanUtr} has already been recorded for order ${existingUtr.id}. If this is an error, please contact support.` });
+      }
+
       // 1. Upload payment screenshot → Cloudinary
       const screenshotFile = files.paymentScreenshot[0];
       const cloudinaryResult = await new Promise((resolve, reject) => {
@@ -204,9 +232,8 @@ app.post('/api/orders',
       });
       const screenshotCloudinaryUrl = cloudinaryResult.secure_url;
 
-      // 2. Generate Order ID
+      // 2. Generate Single Authoritative Order ID
       const orderId = 'POL-' + Math.floor(100000 + Math.random() * 900000);
-      const today   = new Date().toISOString().split('T')[0];
 
       // 3. Upload photos + PDF → Google Drive
       let driveFolderLink = null;
@@ -235,7 +262,7 @@ app.post('/api/orders',
           package_type: sanitizeString(b.packageType) || 'Classic Pack',
           package_quantity: parseInt(b.packageQuantity) || files.photos.length,
           total_amount: parseFloat(b.totalAmount) || 0,
-          utr_number: utrNumber,
+          utr_number: cleanUtr,
           expected_delivery_date: deliveryInfo.expectedDeliveryDate,
           status: 'Pending Verification',
           payment_screenshot: screenshotCloudinaryUrl
@@ -267,6 +294,7 @@ app.post('/api/orders',
       }));
 
       const newOrderData = {
+        id: orderId, // Consistent ID across Drive & DB
         customerName,
         collegeId,
         regNo,
@@ -275,8 +303,8 @@ app.post('/api/orders',
         packageType:      sanitizeString(b.packageType) || 'Classic Pack',
         packageQuantity:  parseInt(b.packageQuantity) || files.photos.length,
         frameStyle:       sanitizeString(b.frameStyle) || 'Classic White',
-        totalAmount:      parseFloat(b.totalAmount) || 0,
-        utrNumber,
+        totalAmount:      Math.max(1, parseFloat(b.totalAmount) || 0),
+        utrNumber:        cleanUtr,
         paymentScreenshot: screenshotCloudinaryUrl,   // Cloudinary URL for dashboard
         driveFolderLink:   driveFolderLink || '',       // Google Drive folder link
         pdfDriveLink:      pdfDriveLink || ''           // PDF link in Drive
@@ -383,9 +411,25 @@ app.get('/api/admin/orders/:id/download-a4-pdf', requireAdminAuth, async (req, r
   }
 });
 
-// ── SPA Fallback ──────────────────────────────────────────────────────────────
+// ── Admin: Download Photos / ZIP (Redirects to Google Drive Order Folder) ─────
+app.get('/api/admin/orders/:id/download-zip', requireAdminAuth, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const order = await getOrderById(id);
+    if (!order) return res.status(404).json({ error: 'Order not found.' });
+
+    if (order.drive_folder_link) {
+      return res.redirect(order.drive_folder_link);
+    }
+    res.status(404).json({ error: 'Google Drive folder link not available for this order.' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to access order files.' });
+  }
+});
+
+// ── SPA Fallback (Express 4 wildcard syntax) ──────────────────────────────────
 if (fs.existsSync(clientDistPath)) {
-  app.get('/{*path}', (req, res) => {
+  app.get('*', (req, res) => {
     res.sendFile(path.join(clientDistPath, 'index.html'));
   });
 }

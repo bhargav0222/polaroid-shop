@@ -3,7 +3,9 @@ const path = require('path');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'polaroid_secure_admin_jwt_secret_key_2026';
+const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production'
+  ? (() => { console.error('⚠️ CRITICAL: JWT_SECRET is not set in production environment variables.'); return crypto.randomBytes(32).toString('hex'); })()
+  : 'polaroid_dev_only_jwt_secret_change_in_production');
 
 // ── Rate Limiters ─────────────────────────────────────────────────────────────
 const globalLimiter = rateLimit({

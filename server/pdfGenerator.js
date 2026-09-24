@@ -1,22 +1,90 @@
 const PDFDocument = require('pdfkit');
 const fs = require('fs');
 const path = require('path');
+const https = require('https');
+const http = require('http');
 
 // Convert mm to PDF points (1 inch = 25.4 mm = 72 points)
 const mmToPt = (mm) => (mm * 72) / 25.4;
 
 /**
- * Generate a 300 DPI print-ready A4 PDF document for an order based on exact final template specifications.
+ * Fetch a remote image URL and return its binary Buffer.
+ */
+function fetchBuffer(url) {
+  return new Promise((resolve) => {
+    try {
+      const client = url.startsWith('https') ? https : http;
+      client.get(url, (res) => {
+        if (res.statusCode !== 200) return resolve(null);
+        const chunks = [];
+        res.on('data', chunk => chunks.push(chunk));
+        res.on('end', () => resolve(Buffer.concat(chunks)));
+        res.on('error', () => resolve(null));
+      }).on('error', () => resolve(null));
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Resolve an image photo object into a Buffer or file path.
+ */
+async function resolvePhotoBuffer(photo, uploadsDir) {
+  if (!photo) return null;
+  
+  // 1. Direct in-memory buffer (from order upload)
+  if (photo.buffer && Buffer.isBuffer(photo.buffer)) {
+    return photo.buffer;
+  }
+
+  // 2. Cloudinary URL or remote link
+  const urlCandidate = photo.cloudinaryUrl || (typeof photo.filename === 'string' && photo.filename.startsWith('http') ? photo.filename : null);
+  if (urlCandidate) {
+    const fetched = await fetchBuffer(urlCandidate);
+    if (fetched) return fetched;
+  }
+
+  // 3. Local filesystem fallback (if uploadsDir is configured)
+  if (uploadsDir && photo.filename && typeof photo.filename === 'string' && !photo.filename.startsWith('http')) {
+    try {
+      const localPath = path.join(uploadsDir, photo.filename);
+      if (fs.existsSync(localPath)) {
+        return fs.readFileSync(localPath);
+      }
+    } catch {
+      // Ignore filesystem error
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Generate a 300 DPI print-ready A4 PDF document for an order.
  * @param {Object} order - Order record with customer info & package details
- * @param {Array} photos - Array of photo objects [{ filename, caption, original_name }]
- * @param {string} uploadsDir - Absolute path to uploads directory
+ * @param {Array} photos - Array of photo objects [{ buffer, filename, caption, original_name }]
+ * @param {string|null} uploadsDir - Optional local path
  * @returns {Promise<Buffer>} PDF Buffer
  */
-function generateOrderA4Pdf(order, photos, uploadsDir) {
+async function generateOrderA4Pdf(order, photos = [], uploadsDir = null) {
+  // Pre-resolve all photo buffers asynchronously
+  const resolvedPhotos = await Promise.all(
+    (photos || []).map(async (photo) => {
+      const buffer = await resolvePhotoBuffer(photo, uploadsDir);
+      return {
+        ...photo,
+        imgBuffer: buffer
+      };
+    })
+  );
+
   return new Promise((resolve, reject) => {
     try {
-      const isSmall = order.package_type?.toLowerCase().includes('small') || order.package_type?.toLowerCase().includes('mini');
-      
+      const isSmall = order.package_type?.toLowerCase().includes('small') || 
+                      order.package_type?.toLowerCase().includes('mini') || 
+                      (order.package_quantity && order.package_quantity >= 12);
+
       // A4 Page Dimensions in points: 210mm x 297mm
       const pageW = mmToPt(210);
       const pageH = mmToPt(297);
@@ -25,7 +93,7 @@ function generateOrderA4Pdf(order, photos, uploadsDir) {
         size: 'A4',
         margin: 0,
         info: {
-          Title: `Polaroid_Print_Sheet_${order.id}`,
+          Title: `Polaroid_Print_Sheet_${order.id || 'Order'}`,
           Author: 'PolaroidSnapzz Print Engine'
         }
       });
@@ -34,7 +102,7 @@ function generateOrderA4Pdf(order, photos, uploadsDir) {
       doc.on('data', buffers.push.bind(buffers));
       doc.on('end', () => resolve(Buffer.concat(buffers)));
 
-      if (!photos || photos.length === 0) {
+      if (!resolvedPhotos || resolvedPhotos.length === 0) {
         doc.fontSize(14).text('No photos found for this order.', 50, 50);
         doc.end();
         return;
@@ -43,14 +111,9 @@ function generateOrderA4Pdf(order, photos, uploadsDir) {
       if (isSmall) {
         // TEMPLATE A: Small Polaroids (12 per A4 sheet)
         // Grid: 3 columns x 4 rows
-        // Overall Cut Size: 7.0 cm (H) x 6.6 cm (W) = 70mm (H) x 66mm (W)
-        // Inner Image Size: 5.5 cm (H) x 6.0 cm (W) = 55mm (H) x 60mm (W)
-        // Borders: 1.0 cm bottom (10mm), 0.5 cm top (5mm), 0.3 cm sides (3mm)
-        // Cut Gaps: 0.4 cm empty space (4mm) between cards
-
         const cols = 3;
         const rows = 4;
-        const perPage = cols * rows; // 12 per sheet
+        const perPage = cols * rows;
 
         const cardW = mmToPt(66);
         const cardH = mmToPt(70);
@@ -59,17 +122,17 @@ function generateOrderA4Pdf(order, photos, uploadsDir) {
 
         const borderTop = mmToPt(5);
         const borderSide = mmToPt(3);
-        const gapX = mmToPt(4);
-        const gapY = mmToPt(4);
 
-        // Center grid on A4 (210mm W x 297mm H)
+        const gapX = mmToPt(4);
+        const gapY = mmToPt(3);
+
         const totalGridW = cols * cardW + (cols - 1) * gapX;
         const totalGridH = rows * cardH + (rows - 1) * gapY;
 
         const startX = (pageW - totalGridW) / 2;
         const startY = (pageH - totalGridH) / 2;
 
-        photos.forEach((photo, idx) => {
+        resolvedPhotos.forEach((photo, idx) => {
           if (idx > 0 && idx % perPage === 0) {
             doc.addPage();
           }
@@ -88,18 +151,17 @@ function generateOrderA4Pdf(order, photos, uploadsDir) {
           // Draw Inner Image
           const imgX = cardX + borderSide;
           const imgY = cardY + borderTop;
-          const photoPath = path.join(uploadsDir, photo.filename);
 
-          if (fs.existsSync(photoPath)) {
+          if (photo.imgBuffer) {
             try {
-              doc.image(photoPath, imgX, imgY, {
+              doc.image(photo.imgBuffer, imgX, imgY, {
                 width: innerW,
                 height: innerH,
                 fit: [innerW, innerH],
                 align: 'center',
                 valign: 'center'
               });
-            } catch (err) {
+            } catch {
               doc.rect(imgX, imgY, innerW, innerH).fill('#e2e8f0');
             }
           } else {
@@ -120,17 +182,12 @@ function generateOrderA4Pdf(order, photos, uploadsDir) {
       } else {
         // TEMPLATE B: Large Polaroids (6 per A4 sheet)
         // Grid: 2 columns x 3 rows
-        // Overall Cut Size: 10.0 cm (H) x 7.5 cm (W) = 100mm (H) x 75mm (W)
-        // Inner Image Size: 8.0 cm (H) x 7.0 cm (W) = 80mm (H) x 70mm (W)
-        // Borders: 1.5 cm bottom (15mm), 0.5 cm top (5mm), 0.25 cm sides (2.5mm)
-        // Cut Gaps: Distribute remaining space evenly centered on A4
-
         const cols = 2;
         const rows = 3;
-        const perPage = cols * rows; // 6 per sheet
+        const perPage = cols * rows;
 
         const cardW = mmToPt(75);
-        const cardH = mmToPt(96); // 96mm to fit 297mm height cleanly with margins
+        const cardH = mmToPt(96);
         const innerW = mmToPt(70);
         const innerH = mmToPt(80);
 
@@ -146,7 +203,7 @@ function generateOrderA4Pdf(order, photos, uploadsDir) {
         const startX = (pageW - totalGridW) / 2;
         const startY = (pageH - totalGridH) / 2;
 
-        photos.forEach((photo, idx) => {
+        resolvedPhotos.forEach((photo, idx) => {
           if (idx > 0 && idx % perPage === 0) {
             doc.addPage();
           }
@@ -165,18 +222,17 @@ function generateOrderA4Pdf(order, photos, uploadsDir) {
           // Draw Inner Image
           const imgX = cardX + borderSide;
           const imgY = cardY + borderTop;
-          const photoPath = path.join(uploadsDir, photo.filename);
 
-          if (fs.existsSync(photoPath)) {
+          if (photo.imgBuffer) {
             try {
-              doc.image(photoPath, imgX, imgY, {
+              doc.image(photo.imgBuffer, imgX, imgY, {
                 width: innerW,
                 height: innerH,
                 fit: [innerW, innerH],
                 align: 'center',
                 valign: 'center'
               });
-            } catch (err) {
+            } catch {
               doc.rect(imgX, imgY, innerW, innerH).fill('#e2e8f0');
             }
           } else {
