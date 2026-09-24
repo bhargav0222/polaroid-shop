@@ -1,0 +1,408 @@
+const express = require('express');
+const compression = require('compression');
+const cors = require('cors');
+const helmet = require('helmet');
+const path = require('path');
+const fs = require('fs');
+const archiver = require('archiver');
+const multer = require('multer');
+const jwt = require('jsonwebtoken');
+const { generateOrderA4Pdf } = require('./pdfGenerator');
+const cloudinary = require('./cloudinaryConfig');
+
+const {
+  initDatabase,
+  calculateDeliveryInfo,
+  createOrder,
+  getOrders,
+  getOrderById,
+  updateOrderStatus,
+  deleteOrder,
+  verifyAdminPasscode,
+  getOrdersPaused,
+  setOrdersPaused,
+  getPaymentConfig,
+  setPaymentConfig,
+  cleanupOldImages,
+  db
+} = require('./database');
+
+const {
+  globalLimiter,
+  orderSubmissionLimiter,
+  adminAuthLimiter,
+  requireAdminAuth,
+  sanitizeString,
+  JWT_SECRET
+} = require('./middleware/security');
+
+// Use memory storage — we manually route to Cloudinary or Google Drive
+const memUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 25 },
+  fileFilter: (req, file, cb) => {
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
+    if (allowed.includes(file.mimetype.toLowerCase())) cb(null, true);
+    else cb(new Error('Only JPG, PNG, WebP images allowed.'), false);
+  }
+});
+
+const app = express();
+
+// ── Core Middleware ───────────────────────────────────────────────────────────
+app.use(compression());
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+app.use(cors());
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(globalLimiter);
+
+// Serve Vite build in local/non-Vercel environments
+const clientDistPath = path.join(__dirname, '..', 'dist');
+if (fs.existsSync(clientDistPath)) {
+  app.use(express.static(clientDistPath, {
+    maxAge: '1y',
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      else if (filePath.includes('/assets/')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+  }));
+}
+
+// ── Health ────────────────────────────────────────────────────────────────────
+app.get('/api/health', (req, res) => {
+  const mem = process.memoryUsage();
+  res.json({
+    status: 'online',
+    brand: 'PolaroidSnapzz',
+    uptimeSeconds: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString(),
+    db: 'Turso (Cloud SQLite)',
+    photoStorage: 'Google Drive',
+    screenshotStorage: 'Cloudinary',
+    memory: { rssMB: (mem.rss / 1048576).toFixed(2), heapUsedMB: (mem.heapUsed / 1048576).toFixed(2) }
+  });
+});
+
+// ── Cutoff Info ───────────────────────────────────────────────────────────────
+app.get('/api/cutoff-info', async (req, res) => {
+  try {
+    const info = await calculateDeliveryInfo();
+    res.json({ serverTime: new Date().toISOString(), ...info });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to calculate cutoff info.' });
+  }
+});
+
+// ── Payment Config (Public) ───────────────────────────────────────────────────
+app.get('/api/payment-config', async (req, res) => {
+  try {
+    const config = await getPaymentConfig();
+    res.json({ success: true, paymentConfig: config });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch payment configuration.' });
+  }
+});
+
+// ── Payment Config (Admin update) ────────────────────────────────────────────
+app.post('/api/admin/payment-config',
+  requireAdminAuth,
+  memUpload.single('qrCode'),
+  async (req, res) => {
+    try {
+      const upiId = sanitizeString(req.body.upiId);
+      const payeeName = sanitizeString(req.body.payeeName);
+
+      let qrCodeUrl;
+      if (req.file) {
+        // Upload QR code image to Cloudinary
+        const result = await new Promise((resolve, reject) => {
+          const stream = cloudinary.uploader.upload_stream(
+            { folder: 'polaroid_shop/qr_codes', resource_type: 'image' },
+            (err, res) => err ? reject(err) : resolve(res)
+          );
+          stream.end(req.file.buffer);
+        });
+        qrCodeUrl = result.secure_url;
+      }
+
+      const updatedConfig = await setPaymentConfig({
+        upiId: upiId || undefined,
+        payeeName: payeeName || undefined,
+        qrCodeUrl: qrCodeUrl || undefined
+      });
+
+      res.json({ success: true, paymentConfig: updatedConfig });
+    } catch (err) {
+      console.error('Payment config update error:', err);
+      res.status(500).json({ error: 'Failed to update payment settings.' });
+    }
+  }
+);
+
+// ── Order Tracking (Public) ───────────────────────────────────────────────────
+app.get('/api/orders/track', async (req, res) => {
+  try {
+    const q = sanitizeString(req.query.q || '').trim();
+    if (!q) return res.status(400).json({ error: 'Please provide an Order ID or phone number.' });
+
+    let order = await db.prepare(
+      'SELECT id, customer_name, package_type, package_quantity, status, expected_delivery_date, cutoff_batch, created_at FROM orders WHERE id = ?'
+    ).get(q.toUpperCase());
+
+    if (!order) {
+      order = await db.prepare(
+        'SELECT id, customer_name, package_type, package_quantity, status, expected_delivery_date, cutoff_batch, created_at FROM orders WHERE contact_no LIKE ? ORDER BY created_at DESC LIMIT 1'
+      ).get(`%${q}%`);
+    }
+
+    if (!order) return res.status(404).json({ error: `No order found for "${q}".` });
+    res.json({ order });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to look up order.' });
+  }
+});
+
+// ── Submit Order ──────────────────────────────────────────────────────────────
+// Flow:
+//   1. Receive all files in memory (multer memoryStorage)
+//   2. Upload payment screenshot → Cloudinary (for admin dashboard display)
+//   3. Upload photos + generate PDF → Google Drive (for printing)
+//   4. Save order text data → Turso DB
+app.post('/api/orders',
+  orderSubmissionLimiter,
+  memUpload.fields([{ name: 'photos', maxCount: 20 }, { name: 'paymentScreenshot', maxCount: 1 }]),
+  async (req, res) => {
+    try {
+      if (await getOrdersPaused()) {
+        return res.status(403).json({ error: 'Orders are currently paused. Please check back shortly.' });
+      }
+
+      const files = req.files;
+      if (!files?.photos?.length) return res.status(400).json({ error: 'Please upload at least one photo.' });
+      if (!files?.paymentScreenshot?.length) return res.status(400).json({ error: 'Please upload your payment screenshot.' });
+
+      const b = req.body;
+      const customerName = sanitizeString(b.customerName);
+      const collegeId    = sanitizeString(b.collegeId);
+      const regNo        = sanitizeString(b.regNo);
+      const contactNo    = sanitizeString(b.contactNo);
+      const utrNumber    = sanitizeString(b.utrNumber);
+
+      if (!customerName || !collegeId || !regNo || !contactNo || !utrNumber) {
+        return res.status(400).json({ error: 'All fields (Name, College, Reg No, Contact, UTR) are required.' });
+      }
+
+      // 1. Upload payment screenshot → Cloudinary
+      const screenshotFile = files.paymentScreenshot[0];
+      const cloudinaryResult = await new Promise((resolve, reject) => {
+        const stream = cloudinary.uploader.upload_stream(
+          { folder: 'polaroid_shop/payment_screenshots', resource_type: 'image' },
+          (err, result) => err ? reject(err) : resolve(result)
+        );
+        stream.end(screenshotFile.buffer);
+      });
+      const screenshotCloudinaryUrl = cloudinaryResult.secure_url;
+
+      // 2. Generate Order ID
+      const orderId = 'POL-' + Math.floor(100000 + Math.random() * 900000);
+      const today   = new Date().toISOString().split('T')[0];
+
+      // 3. Upload photos + PDF → Google Drive
+      let driveFolderLink = null;
+      let photoLinks = [];
+      let pdfDriveLink = null;
+
+      try {
+        const { orchestrateOrderUploads } = require('./uploadOrchestrator');
+        const captions = JSON.parse(b.captions || '[]');
+
+        const photosForDrive = files.photos.map((f, i) => ({
+          buffer: f.buffer,
+          originalName: f.originalname,
+          mimeType: f.mimetype,
+          caption: captions[i] || ''
+        }));
+
+        // Generate A4 PDF for Drive
+        const deliveryInfo = await calculateDeliveryInfo();
+        const tempOrderData = {
+          id: orderId,
+          customer_name: customerName,
+          college_id: collegeId,
+          reg_no: regNo,
+          contact_no: contactNo,
+          package_type: sanitizeString(b.packageType) || 'Classic Pack',
+          package_quantity: parseInt(b.packageQuantity) || files.photos.length,
+          total_amount: parseFloat(b.totalAmount) || 0,
+          utr_number: utrNumber,
+          expected_delivery_date: deliveryInfo.expectedDeliveryDate,
+          status: 'Pending Verification',
+          payment_screenshot: screenshotCloudinaryUrl
+        };
+
+        const pdfBuffer = await generateOrderA4Pdf(tempOrderData, photosForDrive, null);
+
+        const driveResult = await orchestrateOrderUploads(
+          orderId, customerName, photosForDrive,
+          screenshotFile.buffer, screenshotFile.originalname,
+          pdfBuffer
+        );
+
+        driveFolderLink = driveResult.driveFolderLink;
+        photoLinks = driveResult.photoLinks || [];
+        pdfDriveLink = driveResult.pdfLink;
+      } catch (driveErr) {
+        console.warn('Google Drive upload warning:', driveErr.message);
+        // Continue even if Drive fails — order is still saved to DB
+      }
+
+      // 4. Save order to Turso DB
+      const captions = JSON.parse(b.captions || '[]');
+      const photoRecords = files.photos.map((file, idx) => ({
+        filename: photoLinks[idx] || file.originalname,
+        originalName: file.originalname,
+        caption: captions[idx] || '',
+        sizeBytes: file.size || 0
+      }));
+
+      const newOrderData = {
+        customerName,
+        collegeId,
+        regNo,
+        contactNo,
+        deliveryLocation: sanitizeString(b.deliveryLocation) || 'College Campus',
+        packageType:      sanitizeString(b.packageType) || 'Classic Pack',
+        packageQuantity:  parseInt(b.packageQuantity) || files.photos.length,
+        frameStyle:       sanitizeString(b.frameStyle) || 'Classic White',
+        totalAmount:      parseFloat(b.totalAmount) || 0,
+        utrNumber,
+        paymentScreenshot: screenshotCloudinaryUrl,   // Cloudinary URL for dashboard
+        driveFolderLink:   driveFolderLink || '',       // Google Drive folder link
+        pdfDriveLink:      pdfDriveLink || ''           // PDF link in Drive
+      };
+
+      const result = await createOrder(newOrderData, photoRecords);
+      res.status(201).json({ success: true, message: 'Order created successfully!', order: result });
+
+    } catch (err) {
+      console.error('Order submission error:', err);
+      res.status(500).json({ error: 'Failed to process order. ' + err.message });
+    }
+  }
+);
+
+// ── Admin Login ───────────────────────────────────────────────────────────────
+app.post('/api/admin/login', adminAuthLimiter, async (req, res) => {
+  const { password } = req.body;
+  if (!password || !(await verifyAdminPasscode(password))) {
+    return res.status(401).json({ error: 'Invalid admin passcode.' });
+  }
+  const token = jwt.sign({ role: 'admin', loggedInAt: Date.now() }, JWT_SECRET, { expiresIn: '24h' });
+  res.json({ success: true, token, message: 'Admin authenticated successfully.' });
+});
+
+// ── Admin: Get Orders ─────────────────────────────────────────────────────────
+app.get('/api/admin/orders', requireAdminAuth, async (req, res) => {
+  try {
+    const { cutoffBatch, status } = req.query;
+    const orders = await getOrders({ cutoffBatch, status });
+    res.json({ orders });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch orders.' });
+  }
+});
+
+// ── Admin: Update Order Status ────────────────────────────────────────────────
+app.patch('/api/admin/orders/:id/status', requireAdminAuth, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, notes } = req.body;
+    const existing = await getOrderById(id);
+    if (!existing) return res.status(404).json({ error: 'Order not found.' });
+    await updateOrderStatus(id, status || existing.status, notes || '');
+    res.json({ success: true, message: `Order ${id} updated to ${status}` });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update order status.' });
+  }
+});
+
+// ── Admin: Toggle Store Pause ─────────────────────────────────────────────────
+app.post('/api/admin/toggle-orders-paused', requireAdminAuth, async (req, res) => {
+  try {
+    const isPaused = await setOrdersPaused(Boolean(req.body.paused));
+    res.json({ success: true, ordersPaused: isPaused });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update store pause status.' });
+  }
+});
+
+// ── Admin: Delete Order ───────────────────────────────────────────────────────
+app.delete('/api/admin/orders/:id', requireAdminAuth, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const existing = await getOrderById(id);
+    if (!existing) return res.status(404).json({ error: 'Order not found.' });
+    const deleted = await deleteOrder(id);
+    res.json({ success: deleted, message: deleted ? `Order ${id} deleted.` : 'Delete failed.' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete order.' });
+  }
+});
+
+// ── Admin: Export CSV ─────────────────────────────────────────────────────────
+app.get('/api/admin/orders/export-csv', requireAdminAuth, async (req, res) => {
+  try {
+    const { cutoffBatch, status, specificDate, fromDate, toDate } = req.query;
+    const orders = await getOrders({ cutoffBatch, status, specificDate, fromDate, toDate });
+    const headers = ['Order ID', 'Date', 'Customer Name', 'College', 'Reg No', 'Contact', 'Package', 'Qty', 'Amount', 'Status', 'UTR', 'Delivery Date', 'Drive Folder'];
+    const esc = (v) => `"${String(v || '').replace(/"/g, '""')}"`;
+    const rows = orders.map(o => [o.id, o.created_at, o.customer_name, o.college_id, o.reg_no, o.contact_no, o.package_type, o.package_quantity, o.total_amount, o.status, o.utr_number, o.expected_delivery_date, o.drive_folder_link || ''].map(esc).join(','));
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename=Orders_${new Date().toISOString().split('T')[0]}.csv`);
+    res.send([headers.join(','), ...rows].join('\n'));
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to export CSV.' });
+  }
+});
+
+// ── Admin: Download A4 PDF (regenerate on demand) ─────────────────────────────
+app.get('/api/admin/orders/:id/download-a4-pdf', requireAdminAuth, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const order = await getOrderById(id);
+    if (!order) return res.status(404).json({ error: 'Order not found.' });
+
+    const pdfBuffer = await generateOrderA4Pdf(order, order.photos || [], null);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename=Polaroid_${order.id}.pdf`);
+    res.send(pdfBuffer);
+  } catch (err) {
+    console.error('PDF error:', err);
+    res.status(500).json({ error: 'Failed to generate PDF.' });
+  }
+});
+
+// ── SPA Fallback ──────────────────────────────────────────────────────────────
+if (fs.existsSync(clientDistPath)) {
+  app.get('/{*path}', (req, res) => {
+    res.sendFile(path.join(clientDistPath, 'index.html'));
+  });
+}
+
+// ── Local Dev Server ──────────────────────────────────────────────────────────
+if (require.main === module) {
+  const PORT = process.env.PORT || 5000;
+  initDatabase().then(() => {
+    app.listen(PORT, () => {
+      console.log(`🚀 PolaroidSnapzz running on http://localhost:${PORT}`);
+      console.log(`📦 Photos → Google Drive`);
+      console.log(`💳 Payment Screenshots → Cloudinary`);
+      console.log(`🗄️  Orders → Turso DB`);
+      cleanupOldImages();
+      setInterval(cleanupOldImages, 24 * 60 * 60 * 1000);
+    });
+  }).catch(err => console.error('DB init failed:', err));
+}
+
+module.exports = app;
