@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PolaroidSnapzz - Mini Polaroids Marketing Poster</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800;900&family=Playfair+Display:ital,wght@0,700;1,600&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      background: #090d16;
+      color: #f8fafc;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 20px;
+      min-height: 100vh;
+    }
+    .action-bar {
+      display: flex;
+      gap: 16px;
+      margin-bottom: 24px;
+      position: sticky;
+      top: 20px;
+      z-index: 100;
+    }
+    .btn {
+      background: linear-gradient(135deg, #ec4899, #8b5cf6);
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.95rem;
+      padding: 12px 24px;
+      border: none;
+      border-radius: 9999px;
+      cursor: pointer;
+      box-shadow: 0 10px 25px rgba(236, 72, 153, 0.4);
+      transition: all 0.2s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+    }
+    .btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 30px rgba(236, 72, 153, 0.6);
+    }
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow: none;
+    }
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.16);
+      box-shadow: 0 6px 16px rgba(0,0,0,0.3);
+    }
+    .poster-container {
+      width: 100%;
+      max-width: 600px;
+      border-radius: 28px;
+      overflow: hidden;
+      box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.8), 0 0 40px rgba(236, 72, 153, 0.2);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: #0f172a;
+    }
+    .poster-container img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .details-footer {
+      background: rgba(15, 23, 42, 0.95);
+      padding: 24px 28px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .detail-card {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+      padding: 16px;
+      text-align: center;
+      text-decoration: none;
+      color: inherit;
+      transition: all 0.2s;
+    }
+    .detail-card:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.2);
+      transform: translateY(-2px);
+    }
+    .detail-title {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #94a3b8;
+      margin-bottom: 4px;
+    }
+    .detail-val {
+      font-size: 1.05rem;
+      font-weight: 800;
+    }
+    .insta-val { color: #f472b6; }
+    .wa-val { color: #34d399; }
+
+    @media print {
+      body {
+        background: transparent;
+        padding: 0;
+      }
+      .action-bar, .details-footer {
+        display: none !important;
+      }
+      .poster-container {
+        max-width: 100%;
+        box-shadow: none;
+        border: none;
+        border-radius: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="action-bar">
+    <button class="btn" onclick="window.print()">🖨️ Print / Save as PDF</button>
+    <a class="btn btn-secondary" href="Mini_Polaroids_Marketing_Poster.jpg" download="Mini_Polaroids_Poster.jpg">📥 Download High-Res Image</a>
+  </div>
+
+  <div class="poster-container">
+    <img src="Mini_Polaroids_Marketing_Poster.jpg" alt="Mini Polaroids Marketing Poster" />
+    
+    <div class="details-footer">
+      <a href="https://instagram.com/polaroidsnapzz" target="_blank" class="detail-card">
+        <div class="detail-title">📸 Instagram</div>
+        <div class="detail-val insta-val">@polaroidsnapzz</div>
+      </a>
+      <a href="https://wa.me/" target="_blank" class="detail-card">
+        <div class="detail-title">💬 WhatsApp</div>
+        <div class="detail-val wa-val">+91 XXXXX XXXXX</div>
+      </a>
+    </div>
+  </div>
+
+</body>
+</html>

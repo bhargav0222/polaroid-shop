@@ -62,13 +62,12 @@ async function resolvePhotoBuffer(photo, uploadsDir) {
 
 /**
  * Generate a 300 DPI print-ready A4 PDF document for an order.
- * @param {Object} order - Order record with customer info & package details
- * @param {Array} photos - Array of photo objects [{ buffer, filename, caption, original_name }]
- * @param {string|null} uploadsDir - Optional local path
- * @returns {Promise<Buffer>} PDF Buffer
+ * Classic Polaroid proportions:
+ * - Minimal thin borders on Top, Left, and Right
+ * - Wide, iconic thick "chin" border on the Bottom for captions/handwriting
+ * - Edge-to-edge photo coverage inside the inner frame (no interior letterboxing)
  */
 async function generateOrderA4Pdf(order, photos = [], uploadsDir = null) {
-  // Pre-resolve all photo buffers asynchronously
   const resolvedPhotos = await Promise.all(
     (photos || []).map(async (photo) => {
       const buffer = await resolvePhotoBuffer(photo, uploadsDir);
@@ -94,7 +93,7 @@ async function generateOrderA4Pdf(order, photos = [], uploadsDir = null) {
         margin: 0,
         info: {
           Title: `Polaroid_Print_Sheet_${order.id || 'Order'}`,
-          Author: 'PolaroidSnapzz Print Engine'
+          Author: 'PolaroidSnapzz Print Studio'
         }
       });
 
@@ -109,22 +108,29 @@ async function generateOrderA4Pdf(order, photos = [], uploadsDir = null) {
       }
 
       if (isSmall) {
-        // TEMPLATE A: Small Polaroids (12 per A4 sheet)
+        // =========================================================================
+        // TEMPLATE A: Mini Polaroid (12 per A4 sheet)
         // Grid: 3 columns x 4 rows
+        // Card Cut Size: 62mm (W) x 68mm (H)
+        // Top border: 3.5mm (thin)
+        // Left & Right borders: 3.5mm (thin)
+        // Inner Photo Area: 55mm (W) x 48mm (H)
+        // Bottom border ("Chin"): 16.5mm (prominent signature polaroid bottom)
+        // =========================================================================
         const cols = 3;
         const rows = 4;
         const perPage = cols * rows;
 
-        const cardW = mmToPt(66);
-        const cardH = mmToPt(70);
-        const innerW = mmToPt(60);
-        const innerH = mmToPt(55);
+        const cardW = mmToPt(62);
+        const cardH = mmToPt(68);
+        const borderTop = mmToPt(3.5);
+        const borderSide = mmToPt(3.5);
+        const innerW = cardW - (borderSide * 2); // 55mm
+        const innerH = mmToPt(48);
+        const bottomChin = cardH - borderTop - innerH; // 16.5mm
 
-        const borderTop = mmToPt(5);
-        const borderSide = mmToPt(3);
-
-        const gapX = mmToPt(4);
-        const gapY = mmToPt(3);
+        const gapX = mmToPt(5);
+        const gapY = mmToPt(3.5);
 
         const totalGridW = cols * cardW + (cols - 1) * gapX;
         const totalGridH = rows * cardH + (rows - 1) * gapY;
@@ -144,35 +150,41 @@ async function generateOrderA4Pdf(order, photos = [], uploadsDir = null) {
           const cardX = startX + col * (cardW + gapX);
           const cardY = startY + row * (cardH + gapY);
 
-          // Draw Outer Cut Box (White Card with light cut border)
+          // 1. Draw Outer Polaroid White Card with light cutting guideline
           doc.rect(cardX, cardY, cardW, cardH)
              .fillAndStroke('#ffffff', '#cbd5e1');
 
-          // Draw Inner Image
+          // 2. Draw Inner Photo with exact edge-to-edge cover (no interior white space)
           const imgX = cardX + borderSide;
           const imgY = cardY + borderTop;
 
           if (photo.imgBuffer) {
             try {
+              doc.save();
+              doc.rect(imgX, imgY, innerW, innerH).clip();
               doc.image(photo.imgBuffer, imgX, imgY, {
-                width: innerW,
-                height: innerH,
-                fit: [innerW, innerH],
+                cover: [innerW, innerH],
                 align: 'center',
                 valign: 'center'
               });
+              doc.restore();
             } catch {
               doc.rect(imgX, imgY, innerW, innerH).fill('#e2e8f0');
             }
           } else {
-            doc.rect(imgX, imgY, innerW, innerH).fill('#f1f5f9');
+            doc.rect(imgX, imgY, innerW, innerH).fill('#f8fafc');
           }
 
-          // Optional caption inside bottom 10mm border
+          // Thin border around photo for authentic photographic edge
+          doc.rect(imgX, imgY, innerW, innerH)
+             .lineWidth(0.5)
+             .stroke('#e2e8f0');
+
+          // 3. Optional Caption in the signature bottom chin
           if (photo.caption) {
             doc.fillColor('#1e293b')
                .fontSize(8)
-               .text(photo.caption, cardX, cardY + cardH - mmToPt(8), {
+               .text(photo.caption, cardX, cardY + borderTop + innerH + mmToPt(3), {
                  width: cardW,
                  align: 'center'
                });
@@ -180,22 +192,29 @@ async function generateOrderA4Pdf(order, photos = [], uploadsDir = null) {
         });
 
       } else {
-        // TEMPLATE B: Large Polaroids (6 per A4 sheet)
+        // =========================================================================
+        // TEMPLATE B: Large Polaroid (6 per A4 sheet)
         // Grid: 2 columns x 3 rows
+        // Card Cut Size: 88mm (W) x 94mm (H) (~3.5" x 3.7")
+        // Top border: 5mm (thin)
+        // Left & Right borders: 5mm (thin)
+        // Inner Photo Area: 78mm (W) x 68mm (H)
+        // Bottom border ("Chin"): 21mm (authentic classic wide chin)
+        // =========================================================================
         const cols = 2;
         const rows = 3;
         const perPage = cols * rows;
 
-        const cardW = mmToPt(75);
-        const cardH = mmToPt(96);
-        const innerW = mmToPt(70);
-        const innerH = mmToPt(80);
-
+        const cardW = mmToPt(88);
+        const cardH = mmToPt(94);
         const borderTop = mmToPt(5);
-        const borderSide = mmToPt(2.5);
+        const borderSide = mmToPt(5);
+        const innerW = cardW - (borderSide * 2); // 78mm
+        const innerH = mmToPt(68);
+        const bottomChin = cardH - borderTop - innerH; // 21mm
 
-        const gapX = mmToPt(16);
-        const gapY = mmToPt(3);
+        const gapX = mmToPt(10);
+        const gapY = mmToPt(3.5);
 
         const totalGridW = cols * cardW + (cols - 1) * gapX;
         const totalGridH = rows * cardH + (rows - 1) * gapY;
@@ -215,35 +234,41 @@ async function generateOrderA4Pdf(order, photos = [], uploadsDir = null) {
           const cardX = startX + col * (cardW + gapX);
           const cardY = startY + row * (cardH + gapY);
 
-          // Draw Outer Cut Box (White Card with light cut line)
+          // 1. Draw Outer Polaroid White Card with light cutting guideline
           doc.rect(cardX, cardY, cardW, cardH)
              .fillAndStroke('#ffffff', '#cbd5e1');
 
-          // Draw Inner Image
+          // 2. Draw Inner Photo with exact edge-to-edge cover (no interior white space)
           const imgX = cardX + borderSide;
           const imgY = cardY + borderTop;
 
           if (photo.imgBuffer) {
             try {
+              doc.save();
+              doc.rect(imgX, imgY, innerW, innerH).clip();
               doc.image(photo.imgBuffer, imgX, imgY, {
-                width: innerW,
-                height: innerH,
-                fit: [innerW, innerH],
+                cover: [innerW, innerH],
                 align: 'center',
                 valign: 'center'
               });
+              doc.restore();
             } catch {
               doc.rect(imgX, imgY, innerW, innerH).fill('#e2e8f0');
             }
           } else {
-            doc.rect(imgX, imgY, innerW, innerH).fill('#f1f5f9');
+            doc.rect(imgX, imgY, innerW, innerH).fill('#f8fafc');
           }
 
-          // Optional caption inside bottom 15mm border
+          // Thin border around photo for authentic photographic edge
+          doc.rect(imgX, imgY, innerW, innerH)
+             .lineWidth(0.5)
+             .stroke('#e2e8f0');
+
+          // 3. Optional Caption in the signature bottom chin
           if (photo.caption) {
             doc.fillColor('#1e293b')
-               .fontSize(9)
-               .text(photo.caption, cardX, cardY + cardH - mmToPt(11), {
+               .fontSize(9.5)
+               .text(photo.caption, cardX, cardY + borderTop + innerH + mmToPt(4.5), {
                  width: cardW,
                  align: 'center'
                });

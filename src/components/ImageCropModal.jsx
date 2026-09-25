@@ -1,12 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { ZoomIn, ZoomOut, Check, X, Move, RotateCw } from 'lucide-react';
 
-export default function ImageCropModal({ imageSrc, packageType, onSave, onCancel, photoIndex, totalPhotos }) {
-  const isSmall = packageType?.toLowerCase().includes('small') || packageType?.toLowerCase().includes('mini');
+export default function ImageCropModal({ imageSrc, packageType, isSmall: isSmallProp, onSave, onCancel, photoIndex, totalPhotos }) {
+  const isSmall = isSmallProp !== undefined ? Boolean(isSmallProp) : (packageType?.toLowerCase().includes('small') || packageType?.toLowerCase().includes('mini'));
   
-  // Updated Dimensions ratios
-  // Template A: Small Polaroid -> Inner 6.0cm (W) x 5.5cm (H) -> aspect ratio 6.0 / 5.5 = 1.0909
-  // Template B: Large Polaroid -> Inner 7.0cm (W) x 8.0cm (H) -> aspect ratio 7.0 / 8.0 = 0.875
+  // Dimensions ratios matching exact A4 printable polaroid specifications:
+  // Mini Polaroid -> Inner 6.0cm (W) x 5.5cm (H) -> aspect ratio 6.0 / 5.5 = 1.0909
+  // Large Polaroid -> Inner 7.0cm (W) x 8.0cm (H) -> aspect ratio 7.0 / 8.0 = 0.875
   const targetAspect = isSmall ? (6.0 / 5.5) : (7.0 / 8.0);
   
   // State for transform
@@ -131,7 +131,7 @@ export default function ImageCropModal({ imageSrc, packageType, onSave, onCancel
               Adjust & Fit Photo {totalPhotos > 1 ? `(${photoIndex + 1} of ${totalPhotos})` : ''}
             </h3>
             <div style={{ fontSize: '0.75rem', color: '#f472b6', fontWeight: 700, marginTop: 2 }}>
-              {isSmall ? 'Small Polaroid (5.5 x 6.0 cm Inner Frame)' : 'Large Polaroid (8.0 x 7.0 cm Inner Frame)'}
+              {isSmall ? 'Mini Polaroid (2.1" × 2.5" · Wallet Size · 5.5 × 6.0 cm Photo)' : 'Large Polaroid (3.5" × 4.2" · Classic Size · 8.0 × 7.0 cm Photo)'}
             </div>
           </div>
           <button

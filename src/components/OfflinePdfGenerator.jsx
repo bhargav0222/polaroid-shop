@@ -165,34 +165,40 @@ export default function OfflinePdfGenerator({ onBack }) {
           <button
             onClick={() => setTemplate('small')}
             style={{
-              padding: '14px 24px', borderRadius: 14, cursor: 'pointer',
-              background: template === 'small' ? 'linear-gradient(135deg, rgba(236,72,153,0.25), rgba(168,85,247,0.25))' : 'rgba(255,255,255,0.03)',
-              border: template === 'small' ? '2px solid #ec4899' : '1px solid rgba(255,255,255,0.1)',
-              color: '#fff', textAlign: 'left', transition: 'all 0.2s ease', minWidth: 240
+              padding: '16px 24px', borderRadius: 16, cursor: 'pointer',
+              background: template === 'small' ? 'linear-gradient(135deg, rgba(139,92,246,0.25), rgba(236,72,153,0.25))' : 'rgba(255,255,255,0.03)',
+              border: template === 'small' ? '2px solid #8b5cf6' : '1px solid rgba(255,255,255,0.1)',
+              color: '#fff', textAlign: 'left', transition: 'all 0.2s ease', minWidth: 260
             }}
           >
-            <div style={{ fontWeight: 800, fontSize: '1rem', color: template === 'small' ? '#f472b6' : '#fff' }}>
-              🖼️ Small Polaroids (12 / A4 Sheet)
+            <div style={{ fontWeight: 800, fontSize: '1.05rem', color: template === 'small' ? '#a78bfa' : '#fff' }}>
+              🤏 Mini Polaroid (12 / Sheet)
             </div>
-            <div style={{ fontSize: '0.72rem', color: 'rgba(148,163,184,0.7)', marginTop: 4 }}>
-              Cut: 7.0 × 6.6 cm · Photo: 5.5 × 6.0 cm
+            <div style={{ fontSize: '0.78rem', color: '#fbbf24', fontWeight: 700, marginTop: 4 }}>
+              Size: 2.1" × 2.5" · Wallet / Pocket Size
+            </div>
+            <div style={{ fontSize: '0.7rem', color: 'rgba(148,163,184,0.7)', marginTop: 3 }}>
+              Cut: 7.0 × 6.6 cm · Inner Photo: 5.5 × 6.0 cm
             </div>
           </button>
 
           <button
             onClick={() => setTemplate('large')}
             style={{
-              padding: '14px 24px', borderRadius: 14, cursor: 'pointer',
-              background: template === 'large' ? 'linear-gradient(135deg, rgba(236,72,153,0.25), rgba(168,85,247,0.25))' : 'rgba(255,255,255,0.03)',
+              padding: '16px 24px', borderRadius: 16, cursor: 'pointer',
+              background: template === 'large' ? 'linear-gradient(135deg, rgba(236,72,153,0.25), rgba(139,92,246,0.25))' : 'rgba(255,255,255,0.03)',
               border: template === 'large' ? '2px solid #ec4899' : '1px solid rgba(255,255,255,0.1)',
-              color: '#fff', textAlign: 'left', transition: 'all 0.2s ease', minWidth: 240
+              color: '#fff', textAlign: 'left', transition: 'all 0.2s ease', minWidth: 260
             }}
           >
-            <div style={{ fontWeight: 800, fontSize: '1rem', color: template === 'large' ? '#f472b6' : '#fff' }}>
-              🖼️ Large Polaroids (6 / A4 Sheet)
+            <div style={{ fontWeight: 800, fontSize: '1.05rem', color: template === 'large' ? '#f472b6' : '#fff' }}>
+              🖼️ Large Polaroid (6 / Sheet)
             </div>
-            <div style={{ fontSize: '0.72rem', color: 'rgba(148,163,184,0.7)', marginTop: 4 }}>
-              Cut: 10.0 × 7.5 cm · Photo: 8.0 × 7.0 cm
+            <div style={{ fontSize: '0.78rem', color: '#fbbf24', fontWeight: 700, marginTop: 4 }}>
+              Size: 3.5" × 4.2" · Classic Full Size
+            </div>
+            <div style={{ fontSize: '0.7rem', color: 'rgba(148,163,184,0.7)', marginTop: 3 }}>
+              Cut: 10.0 × 7.5 cm · Inner Photo: 8.0 × 7.0 cm
             </div>
           </button>
         </div>
@@ -393,6 +399,7 @@ export default function OfflinePdfGenerator({ onBack }) {
         <ImageCropModal
           imageSrc={editingPhoto.src}
           isSmall={template === 'small'}
+          packageType={template === 'small' ? 'mini' : 'large'}
           photoIndex={0}
           totalPhotos={1}
           onSave={handleSaveCrop}
