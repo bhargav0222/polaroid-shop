@@ -56,7 +56,7 @@ const {
 // Use memory storage — we manually route to Cloudinary or Google Drive
 const memUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 35 * 1024 * 1024, files: 25 },
+  limits: { fileSize: 35 * 1024 * 1024, files: 100 },
   fileFilter: (req, file, cb) => {
     const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
     if (allowed.includes(file.mimetype.toLowerCase())) cb(null, true);
@@ -188,7 +188,7 @@ app.get('/api/orders/track', async (req, res) => {
 
 // ── Instant / Offline A4 PDF Generator (Zero-setup instant download) ──────────
 app.post('/api/generate-pdf',
-  memUpload.array('photos', 50),
+  memUpload.array('photos', 100),
   async (req, res) => {
     try {
       const files = req.files;
@@ -210,16 +210,27 @@ app.post('/api/generate-pdf',
         caption: captions[idx] || ''
       }));
 
+      const customerName = sanitizeString(req.body.customerName || '').replace(/[^a-zA-Z0-9_\s-]/g, '').trim().replace(/\s+/g, '_');
+      const phoneNumber = sanitizeString(req.body.phoneNumber || '').replace(/[^0-9]/g, '');
+      const nameParts = [customerName, phoneNumber].filter(Boolean);
+      const fileIdentifier = nameParts.length > 0 ? nameParts.join('_') : 'ORDER_' + Math.floor(1000 + Math.random() * 9000);
+      const isMicro = packageType.toLowerCase().includes('micro') || packageType.toLowerCase().includes('phone') || packageType.toLowerCase().includes('case') || packageType.toLowerCase().includes('30');
+      const isMedium = !isMicro && (packageType.toLowerCase().includes('medium') || packageType.toLowerCase().includes('9'));
+      const typeTag = isMicro ? 'PhoneCase_Mini' : isMedium ? 'Medium' : 'Mini';
+      const filename = `${typeTag}_Polaroids_${fileIdentifier}_${photos.length}photos.pdf`;
+
       const tempOrder = {
-        id: 'PRINT-' + Math.floor(1000 + Math.random() * 9000),
+        id: fileIdentifier,
         package_type: packageType,
-        package_quantity: photos.length
+        package_quantity: photos.length,
+        customer_name: customerName || 'Offline Order',
+        contact_no: phoneNumber || ''
       };
 
       const pdfBuffer = await generateOrderA4Pdf(tempOrder, photos, null);
 
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename=Polaroid_Print_Sheet_${tempOrder.id}.pdf`);
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.send(pdfBuffer);
     } catch (err) {
       console.error('Instant PDF generation error:', err);
@@ -231,7 +242,7 @@ app.post('/api/generate-pdf',
 // ── Submit Order ──────────────────────────────────────────────────────────────
 app.post('/api/orders',
   orderSubmissionLimiter,
-  memUpload.fields([{ name: 'photos', maxCount: 20 }, { name: 'paymentScreenshot', maxCount: 1 }]),
+  memUpload.fields([{ name: 'photos', maxCount: 60 }, { name: 'paymentScreenshot', maxCount: 1 }]),
   async (req, res) => {
     try {
       if (await getOrdersPaused()) {

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   User, FileText, Phone, MapPin, UploadCloud, Trash2,
   ArrowLeft, ArrowRight, AlertCircle, Sparkles, CheckCircle2, Type, Crop
@@ -15,6 +15,80 @@ function readFileAsDataURL(file) {
     reader.onload = (e) => resolve(e.target.result);
     reader.onerror = () => resolve('');
     reader.readAsDataURL(file);
+  });
+}
+
+function createEmojiGraphic(text) {
+  return new Promise((resolve) => {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1200;
+      canvas.height = 1200;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return resolve(null);
+
+      const grad = ctx.createRadialGradient(600, 600, 150, 600, 600, 750);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(1, '#f1f5f9');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1200, 1200);
+
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 14;
+      ctx.strokeRect(7, 7, 1186, 1186);
+
+      const isShort = text.length <= 4;
+      const fontSize = isShort ? 540 : Math.max(120, Math.floor(950 / Math.max(text.length * 0.65, 1)));
+      ctx.font = `bold ${fontSize}px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText(text, 600, 615);
+
+      canvas.toBlob((blob) => {
+        if (!blob) return resolve(null);
+        const file = new File([blob], `emoji_${Date.now()}.png`, { type: 'image/png' });
+        resolve(file);
+      }, 'image/png');
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function compressImage(file, maxDim = 1200, quality = 0.85) {
+  return new Promise((resolve) => {
+    if (!file || !file.type || !file.type.startsWith('image/')) return resolve(file);
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        if (width > height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob((blob) => {
+        if (!blob || blob.size >= file.size) return resolve(file);
+        const compressed = new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' });
+        resolve(compressed);
+      }, 'image/jpeg', quality);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(file);
+    };
+    img.src = url;
   });
 }
 
@@ -69,21 +143,67 @@ export default function Stage2DetailsUpload({
       setErrorMsg(`Selected ${validFiles.length} photos, but only the first ${remaining} photo(s) were added to fit your package limit of ${reqCount}.`);
     }
 
-    // Convert files into 100% reliable Data URIs for preview
+    // Convert and compress files into 100% reliable Data URIs and optimized upload files
     const newItems = await Promise.all(cappedFiles.map(async file => {
-      const dataUrl = await readFileAsDataURL(file);
+      const optimizedFile = await compressImage(file, 1200, 0.85);
+      const dataUrl = await readFileAsDataURL(optimizedFile);
       return {
         id: 'photo_' + Math.random().toString(36).substring(2, 9),
-        file,
+        file: optimizedFile,
         originalName: file.name,
         previewUrl: dataUrl,
         caption: '',
-        sizeMB: (file.size / 1048576).toFixed(2)
+        sizeMB: (optimizedFile.size / 1048576).toFixed(2)
       };
     }));
 
     setPhotos(prev => [...prev, ...newItems].slice(0, reqCount));
   };
+
+  // Clipboard paste listener (Ctrl+V)
+  useEffect(() => {
+    const handlePaste = async (e) => {
+      const targetTag = e.target?.tagName?.toLowerCase();
+      const isInput = targetTag === 'input' || targetTag === 'textarea';
+
+      const clipboardData = e.clipboardData || window.clipboardData;
+      if (!clipboardData) return;
+
+      const items = Array.from(clipboardData.items || []);
+      const imageItems = items.filter(item => item.type && item.type.startsWith('image/'));
+
+      if (imageItems.length > 0) {
+        e.preventDefault();
+        const files = [];
+        for (const item of imageItems) {
+          const file = item.getAsFile();
+          if (file) {
+            const ext = item.type.split('/')[1] || 'png';
+            const namedFile = new File([file], `pasted_image_${Date.now()}.${ext}`, { type: item.type });
+            files.push(namedFile);
+          }
+        }
+        if (files.length > 0) {
+          await handleFiles(files);
+        }
+        return;
+      }
+
+      if (!isInput) {
+        const text = clipboardData.getData('text/plain')?.trim();
+        if (text) {
+          e.preventDefault();
+          const emojiFile = await createEmojiGraphic(text);
+          if (emojiFile) {
+            await handleFiles([emojiFile]);
+          }
+        }
+      }
+    };
+
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [photos, reqCount]);
 
   const handleEditPhotoCrop = (photo) => {
     setEditingPhoto({
@@ -93,7 +213,9 @@ export default function Stage2DetailsUpload({
     });
   };
 
-  const handleSaveCrop = async (croppedBlob) => {
+  const currentPhotoIndex = editingPhoto ? photos.findIndex(p => p.id === editingPhoto.id) : -1;
+
+  const handleSaveCrop = async (croppedBlob, advanceNext = false) => {
     if (!editingPhoto) return;
 
     const croppedFile = new File(
@@ -116,7 +238,16 @@ export default function Stage2DetailsUpload({
       return p;
     }));
 
-    setEditingPhoto(null);
+    if (advanceNext && currentPhotoIndex >= 0 && currentPhotoIndex < photos.length - 1) {
+      const nextPhoto = photos[currentPhotoIndex + 1];
+      setEditingPhoto({
+        id: nextPhoto.id,
+        originalName: nextPhoto.originalName || nextPhoto.file?.name || 'polaroid_photo.jpg',
+        src: nextPhoto.previewUrl
+      });
+    } else {
+      setEditingPhoto(null);
+    }
   };
 
   const handleCancelCrop = () => {
@@ -162,14 +293,36 @@ export default function Stage2DetailsUpload({
     <div style={{ maxWidth: 1100, margin: '0 auto' }}>
       
       {/* Interactive Crop Modal */}
-      {editingPhoto && (
+      {editingPhoto && currentPhotoIndex >= 0 && (
         <ImageCropModal
           imageSrc={editingPhoto.src}
           packageType={orderConfig?.name}
           onSave={handleSaveCrop}
           onCancel={handleCancelCrop}
-          photoIndex={photos.findIndex(p => p.id === editingPhoto.id)}
+          photoIndex={currentPhotoIndex}
           totalPhotos={photos.length}
+          hasPrev={currentPhotoIndex > 0}
+          hasNext={currentPhotoIndex < photos.length - 1}
+          onPrev={() => {
+            const prevPhoto = photos[currentPhotoIndex - 1];
+            if (prevPhoto) {
+              setEditingPhoto({
+                id: prevPhoto.id,
+                originalName: prevPhoto.originalName || prevPhoto.file?.name || 'polaroid_photo.jpg',
+                src: prevPhoto.previewUrl
+              });
+            }
+          }}
+          onNext={() => {
+            const nextPhoto = photos[currentPhotoIndex + 1];
+            if (nextPhoto) {
+              setEditingPhoto({
+                id: nextPhoto.id,
+                originalName: nextPhoto.originalName || nextPhoto.file?.name || 'polaroid_photo.jpg',
+                src: nextPhoto.previewUrl
+              });
+            }
+          }}
         />
       )}
 
@@ -301,6 +454,31 @@ export default function Stage2DetailsUpload({
             }}>
               <CheckCircle2 size={16} />
               All {reqCount} photos cropped & ready! Add optional captions below.
+            </div>
+          )}
+
+          {/* Photos Grid Header & Action Bar */}
+          {photos.length > 0 && (
+            <div style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+              marginBottom: 12, padding: '8px 12px', borderRadius: 10,
+              background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)'
+            }}>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#e2e8f0' }}>
+                Uploaded ({photos.length}/{reqCount})
+              </span>
+              <button
+                type="button"
+                onClick={() => handleEditPhotoCrop(photos[0])}
+                style={{
+                  padding: '5px 12px', borderRadius: 8,
+                  background: 'rgba(168,85,247,0.18)', border: '1px solid rgba(168,85,247,0.4)',
+                  color: '#c084fc', fontSize: '0.72rem', fontWeight: 800,
+                  cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5
+                }}
+              >
+                <Crop size={12} /> Review & Crop All
+              </button>
             </div>
           )}
 

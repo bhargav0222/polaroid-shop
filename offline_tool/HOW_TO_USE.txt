@@ -1,0 +1,37 @@
+===================================================================
+      📸 POLAROID SNAPZZ - OFFLINE A4 PRINT GENERATOR 📸
+===================================================================
+
+HOW TO GENERATE PRINT-READY A4 POLAROIDS:
+
+Step 1:
+  Copy your customer photos (.jpg, .png, .webp) into the folder:
+  📁 input_photos/
+
+Step 2: Choose your size:
+  • To print 12 Mini Polaroids per A4 sheet (Wallet Size):
+    👉 Double-click: GENERATE_MINI_12_PER_PAGE.bat
+
+  • To print 9 Medium Polaroids per A4 sheet (Bigger Photos!):
+    👉 Double-click: GENERATE_MEDIUM_9_PER_PAGE.bat
+
+Step 3:
+  Your 300 DPI high-resolution A4 PDF will generate automatically,
+  saved in:
+  📂 output_pdf/
+  AND automatically copied directly into your Downloads folder!
+  It will immediately open for you to print.
+
+SPECS:
+  1. Mini Polaroid (12 per Sheet):
+     • Grid: 3 columns × 4 rows
+     • Card Cut: 62 mm × 68 mm
+     • Photo Area: 55 mm × 48 mm
+     • Borders: 3.5 mm top/side, 16.5 mm chin
+
+  2. Medium Polaroid (9 per Sheet):
+     • Grid: 3 columns × 3 rows
+     • Card Cut: 63 mm × 88 mm
+     • Photo Area: 55 mm × 63 mm (+31% larger photo!)
+     • Borders: 4.0 mm top/side, 21.0 mm chin
+===================================================================

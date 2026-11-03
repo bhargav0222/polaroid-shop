@@ -1,6 +1,42 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, QrCode, Copy, Check, UploadCloud, AlertCircle, ArrowLeft, ShieldCheck, Sparkles, CheckCircle2, Zap, Calendar, Edit3, X, User, FileText, Phone } from 'lucide-react';
 
+function compressImage(file, maxDim = 1000, quality = 0.82) {
+  return new Promise((resolve) => {
+    if (!file || !file.type || !file.type.startsWith('image/')) return resolve(file);
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        if (width > height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob((blob) => {
+        if (!blob || blob.size >= file.size) return resolve(file);
+        const compressed = new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' });
+        resolve(compressed);
+      }, 'image/jpeg', quality);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(file);
+    };
+    img.src = url;
+  });
+}
+
 export default function Stage3PaymentCutoff({
   orderConfig, customerData, setCustomerData, photos, cutoffInfo, onBack, onOrderComplete
 }) {
@@ -57,15 +93,16 @@ export default function Stage3PaymentCutoff({
     setTimeout(() => setCopiedUpi(false), 2500);
   };
 
-  const handleScreenshot = (e) => {
+  const handleScreenshot = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type.toLowerCase())) {
       setErrorMsg('Screenshot must be a JPG or PNG image.');
       return;
     }
-    setScreenshotFile(file);
-    setScreenshotPreview(URL.createObjectURL(file));
+    const optimized = await compressImage(file, 1000, 0.82);
+    setScreenshotFile(optimized);
+    setScreenshotPreview(URL.createObjectURL(optimized));
     setErrorMsg('');
   };
 
@@ -340,7 +377,7 @@ export default function Stage3PaymentCutoff({
             <button
               onClick={handleCopyUpi}
               style={{
-                padding: '6px 12px', borderRadius: 8, border: 'none',
+                padding: '6px 12px', borderRadius: 8,
                 background: copiedUpi ? 'rgba(16,185,129,0.2)' : 'rgba(236,72,153,0.15)',
                 border: `1px solid ${copiedUpi ? 'rgba(16,185,129,0.3)' : 'rgba(236,72,153,0.3)'}`,
                 color: copiedUpi ? '#34d399' : '#f472b6',

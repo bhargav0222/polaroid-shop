@@ -334,37 +334,55 @@ function LandingHero({ cutoffInfo, onStartOrder, onAdminClick, onGoHome, onOpenO
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 20 }}>
               <button
                 className="btn-primary animate-glow-pulse"
-                onClick={onOpenOffline}
+                onClick={cutoffInfo?.ordersPaused ? () => alert('Online orders are temporarily paused by the studio. They will resume shortly! You can still generate prints directly using the Instant A4 PDF Generator.') : onStartOrder}
                 style={{
                   fontSize: '1.02rem', padding: '16px 32px',
-                  background: 'linear-gradient(135deg, #ec4899, #f59e0b)'
+                  background: cutoffInfo?.ordersPaused
+                    ? 'rgba(239,68,68,0.2)'
+                    : 'linear-gradient(135deg, #ec4899, #8b5cf6)',
+                  border: cutoffInfo?.ordersPaused ? '1px solid rgba(239,68,68,0.4)' : 'none',
+                  color: cutoffInfo?.ordersPaused ? '#fca5a5' : '#fff',
+                  cursor: 'pointer',
+                  display: 'flex', alignItems: 'center', gap: 8
                 }}
               >
-                <Zap size={18} />
-                ⚡ Instant A4 PDF Generator (Offline Mode)
+                {cutoffInfo?.ordersPaused ? (
+                  <>
+                    <Clock size={18} color="#fca5a5" />
+                    Orders Paused (Resuming Soon) ⏸️
+                  </>
+                ) : (
+                  <>
+                    <Camera size={18} />
+                    Order Polaroids Online →
+                  </>
+                )}
               </button>
 
               <button
                 className="btn-secondary"
-                onClick={() => {
-                  alert('Online checkout is currently paused for maintenance. Please use the Instant A4 PDF Generator to upload and download your prints directly!');
-                }}
-                style={{ fontSize: '0.9rem', padding: '14px 22px', opacity: 0.8 }}
+                onClick={onOpenOffline}
+                style={{ fontSize: '0.9rem', padding: '14px 22px', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
               >
-                <Clock size={16} color="#fbbf24" />
-                Campus Orders (Paused)
+                <Zap size={16} color="#fbbf24" />
+                ⚡ Instant A4 PDF Generator
               </button>
             </div>
 
-            {/* Offline Studio Active Notice */}
-            <div style={{
-              padding: '10px 16px', borderRadius: 12, marginBottom: 32, maxWidth: 500,
-              background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)',
-              display: 'flex', alignItems: 'center', gap: 10, color: '#fbbf24', fontSize: '0.78rem'
-            }}>
-              <Sparkles size={16} style={{ flexShrink: 0 }} />
-              <span><strong>Offline Mode Ready:</strong> Upload any photos, crop them, and download print-ready 300 DPI A4 sheets instantly!</span>
-            </div>
+            {/* Orders Paused Notice (if paused) */}
+            {cutoffInfo?.ordersPaused && (
+              <div style={{
+                padding: '12px 18px', borderRadius: 14, marginBottom: 24, maxWidth: 520,
+                background: 'linear-gradient(135deg, rgba(239,68,68,0.15), rgba(245,158,11,0.08))',
+                border: '1.5px solid rgba(239,68,68,0.35)',
+                display: 'flex', alignItems: 'center', gap: 12, color: '#fca5a5', fontSize: '0.82rem'
+              }}>
+                <span style={{ fontSize: '1.2rem' }}>⏸️</span>
+                <div>
+                  <strong style={{ color: '#fff' }}>Online Orders Temporarily Paused:</strong> High order volume processing. Offline PDF generator remains active!
+                </div>
+              </div>
+            )}
 
             {/* Delivery Banner */}
             {cutoffInfo && (
@@ -625,7 +643,8 @@ export default function App() {
       setCutoffInfo({
         isBeforeCutoff,
         formattedDeliveryDate: delivery.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }),
-        nextCutoffTimestamp: (isBeforeCutoff ? cutoff : new Date(cutoff.getTime() + 86400000)).getTime()
+        nextCutoffTimestamp: (isBeforeCutoff ? cutoff : new Date(cutoff.getTime() + 86400000)).getTime(),
+        ordersPaused: false
       });
     }
   };
@@ -729,7 +748,7 @@ export default function App() {
     <>
       <LandingHero
         cutoffInfo={cutoffInfo}
-        onStartOrder={() => setView('offline')}
+        onStartOrder={() => setView('checkout')}
         onOpenOffline={() => setView('offline')}
         onAdminClick={handleAdminClick}
         onGoHome={() => setView('landing')}

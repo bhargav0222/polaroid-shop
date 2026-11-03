@@ -1,13 +1,28 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ZoomIn, ZoomOut, Check, X, Move, RotateCw } from 'lucide-react';
+import { ZoomIn, ZoomOut, Check, X, Move, RotateCw, ChevronLeft, ChevronRight } from 'lucide-react';
 
-export default function ImageCropModal({ imageSrc, packageType, isSmall: isSmallProp, onSave, onCancel, photoIndex, totalPhotos }) {
-  const isSmall = isSmallProp !== undefined ? Boolean(isSmallProp) : (packageType?.toLowerCase().includes('small') || packageType?.toLowerCase().includes('mini'));
+export default function ImageCropModal({
+  imageSrc,
+  packageType,
+  isSmall: isSmallProp,
+  onSave,
+  onCancel,
+  photoIndex = 0,
+  totalPhotos = 1,
+  hasPrev = false,
+  hasNext = false,
+  onPrev,
+  onNext
+}) {
+  const isMicro = packageType?.toLowerCase().includes('micro') || packageType?.toLowerCase().includes('nano') || packageType?.toLowerCase().includes('phone') || packageType?.toLowerCase().includes('case') || packageType?.toLowerCase().includes('56') || packageType?.toLowerCase().includes('30');
+  const isMedium = !isMicro && (packageType?.toLowerCase().includes('medium') || packageType?.toLowerCase().includes('large') || packageType?.toLowerCase().includes('9'));
+  const isSmall = !isMicro && !isMedium;
   
   // Dimensions ratios matching exact A4 printable polaroid specifications:
-  // Mini Polaroid -> Inner 6.0cm (W) x 5.5cm (H) -> aspect ratio 6.0 / 5.5 = 1.0909
-  // Large Polaroid -> Inner 7.0cm (W) x 8.0cm (H) -> aspect ratio 7.0 / 8.0 = 0.875
-  const targetAspect = isSmall ? (6.0 / 5.5) : (7.0 / 8.0);
+  // Nano Phone Case -> Inner 21mm (W) x 22mm (H) -> aspect ratio 21.0 / 22.0 = 0.9545
+  // Mini Polaroid -> Inner 55mm (W) x 48mm (H) -> aspect ratio 55.0 / 48.0 = 1.1458
+  // Medium Polaroid -> Inner 55mm (W) x 63mm (H) -> aspect ratio 55.0 / 63.0 = 0.8730
+  const targetAspect = isMicro ? (21.0 / 22.0) : isSmall ? (55.0 / 48.0) : (55.0 / 63.0);
   
   // State for transform
   const [zoom, setZoom] = useState(1);
@@ -19,12 +34,12 @@ export default function ImageCropModal({ imageSrc, packageType, isSmall: isSmall
   const containerRef = useRef(null);
   const imageRef = useRef(null);
 
-  // Reset transform when imageSrc changes
+  // Reset transform when imageSrc or photoIndex changes
   useEffect(() => {
     setZoom(1);
     setPosition({ x: 0, y: 0 });
     setRotation(0);
-  }, [imageSrc]);
+  }, [imageSrc, photoIndex]);
 
   const handleMouseDown = (e) => {
     setIsDragging(true);
@@ -59,13 +74,13 @@ export default function ImageCropModal({ imageSrc, packageType, isSmall: isSmall
     });
   };
 
-  const handleConfirmCrop = () => {
+  const handleConfirmCrop = (advanceNext = false) => {
     const img = imageRef.current;
     if (!img) return;
 
-    // Create high-resolution output canvas (300 DPI)
+    // Create high-resolution output canvas (300-600 DPI print quality, optimized for cloud upload)
     const outputCanvas = document.createElement('canvas');
-    const outWidth = isSmall ? 1800 : 2100; // 6.0cm @ 300dpi / 7.0cm @ 300dpi
+    const outWidth = isMicro ? 700 : isSmall ? 900 : 1000;
     const outHeight = Math.round(outWidth / targetAspect);
 
     outputCanvas.width = outWidth;
@@ -104,12 +119,12 @@ export default function ImageCropModal({ imageSrc, packageType, isSmall: isSmall
     ctx.restore();
 
     outputCanvas.toBlob((blob) => {
-      onSave(blob);
-    }, 'image/jpeg', 0.95);
+      onSave(blob, advanceNext);
+    }, 'image/jpeg', 0.88);
   };
 
   // Preview Box dimensions (px)
-  const cropBoxWidth = isSmall ? 300 : 280;
+  const cropBoxWidth = isMicro ? 250 : isSmall ? 300 : 280;
   const cropBoxHeight = Math.round(cropBoxWidth / targetAspect);
 
   return (
@@ -127,11 +142,43 @@ export default function ImageCropModal({ imageSrc, packageType, isSmall: isSmall
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
           <div>
-            <h3 style={{ fontFamily: 'Outfit, sans-serif', fontWeight: 900, fontSize: '1.2rem', color: '#fff', margin: 0 }}>
-              Adjust & Fit Photo {totalPhotos > 1 ? `(${photoIndex + 1} of ${totalPhotos})` : ''}
-            </h3>
-            <div style={{ fontSize: '0.75rem', color: '#f472b6', fontWeight: 700, marginTop: 2 }}>
-              {isSmall ? 'Mini Polaroid (2.1" × 2.5" · Wallet Size · 5.5 × 6.0 cm Photo)' : 'Large Polaroid (3.5" × 4.2" · Classic Size · 8.0 × 7.0 cm Photo)'}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <h3 style={{ fontFamily: 'Outfit, sans-serif', fontWeight: 900, fontSize: '1.2rem', color: '#fff', margin: 0 }}>
+                Adjust & Fit Photo
+              </h3>
+              {totalPhotos > 1 && (
+                <div style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 6,
+                  padding: '3px 10px', borderRadius: 100,
+                  background: 'rgba(236,72,153,0.18)', border: '1px solid rgba(236,72,153,0.35)',
+                  color: '#f472b6', fontSize: '0.75rem', fontWeight: 800
+                }}>
+                  {hasPrev && onPrev && (
+                    <button
+                      type="button"
+                      onClick={onPrev}
+                      title="Previous photo"
+                      style={{ background: 'none', border: 'none', color: '#f472b6', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center' }}
+                    >
+                      <ChevronLeft size={14} />
+                    </button>
+                  )}
+                  <span>Photo {photoIndex + 1} of {totalPhotos}</span>
+                  {hasNext && onNext && (
+                    <button
+                      type="button"
+                      onClick={onNext}
+                      title="Next photo"
+                      style={{ background: 'none', border: 'none', color: '#f472b6', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center' }}
+                    >
+                      <ChevronRight size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            <div style={{ fontSize: '0.75rem', color: '#f472b6', fontWeight: 700, marginTop: 4 }}>
+              {isMicro ? 'Nano Phone Case (56 / Sheet · 1.0" × 1.25" · Fits 4-6 in Back Cover)' : isSmall ? 'Mini Polaroid (12 / Sheet · 2.1" × 2.5" · Wallet Size)' : 'Medium Polaroid (9 / Sheet · 2.5" × 3.5" · Bigger Photo)'}
             </div>
           </div>
           <button
@@ -152,7 +199,7 @@ export default function ImageCropModal({ imageSrc, packageType, isSmall: isSmall
           <div style={{
             display: 'inline-block',
             background: '#ffffff',
-            padding: isSmall ? '10px 8px 22px 8px' : '12px 10px 36px 10px',
+            padding: isMicro ? '6px 6px 18px 6px' : isSmall ? '10px 8px 22px 8px' : '12px 10px 36px 10px',
             borderRadius: 8,
             boxShadow: '0 12px 36px rgba(0,0,0,0.5)',
             border: '1px solid rgba(255,255,255,0.3)'
@@ -242,25 +289,61 @@ export default function ImageCropModal({ imageSrc, packageType, isSmall: isSmall
         </div>
 
         {/* Actions */}
-        <div style={{ display: 'flex', gap: 12 }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <button
+            type="button"
             onClick={onCancel}
             className="btn-secondary"
-            style={{ flex: 1, padding: '12px', fontSize: '0.85rem' }}
+            style={{ padding: '11px 16px', fontSize: '0.85rem' }}
           >
             Cancel
           </button>
+
+          {hasPrev && onPrev && (
+            <button
+              type="button"
+              onClick={onPrev}
+              title="Previous photo"
+              style={{
+                padding: '11px 14px', borderRadius: 12,
+                background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)',
+                color: '#e2e8f0', fontSize: '0.82rem', fontWeight: 700,
+                cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4
+              }}
+            >
+              <ChevronLeft size={16} /> Prev
+            </button>
+          )}
+
+          {hasNext && onNext && (
+            <button
+              type="button"
+              onClick={onNext}
+              title="Skip to next photo without saving changes"
+              style={{
+                padding: '11px 14px', borderRadius: 12,
+                background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)',
+                color: '#e2e8f0', fontSize: '0.82rem', fontWeight: 700,
+                cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4
+              }}
+            >
+              Next <ChevronRight size={16} />
+            </button>
+          )}
+
           <button
-            onClick={handleConfirmCrop}
+            type="button"
+            onClick={() => handleConfirmCrop(hasNext)}
             style={{
-              flex: 1.5, padding: '12px', borderRadius: 12, border: 'none',
+              flex: 1, minWidth: 160, padding: '11px 18px', borderRadius: 12, border: 'none',
               background: 'linear-gradient(135deg, #ec4899, #8b5cf6)',
               color: '#fff', fontSize: '0.88rem', fontWeight: 800,
               cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
               boxShadow: '0 6px 20px rgba(236,72,153,0.35)'
             }}
           >
-            <Check size={16} /> Confirm & Save Crop
+            <Check size={16} />
+            {hasNext ? 'Save & Next ➔' : 'Save & Finish ✓'}
           </button>
         </div>
 

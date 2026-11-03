@@ -3,20 +3,30 @@ import { ArrowRight, ShieldAlert, Minus, Plus, CheckCircle2, X, Sparkles } from 
 
 /* ---- Tiered Price Calculator Helper ---- */
 export function calculatePolaroidPrice(typeId, qty) {
-  if (typeId === 'large') {
-    // Large Polaroids Tiered Pricing:
-    // - First 4 polaroids (1-4): ₹39 per unit (Base 4 = ₹156)
-    // - 5th & 6th polaroids (next 2): ₹29 per unit
-    const tier1 = Math.min(qty, 4) * 39;
-    const tier2 = qty > 4 ? Math.min(qty - 4, 2) * 29 : 0;
+  if (typeId === 'nano') {
+    // Nano Phone Case Pricing (25 × 32 mm):
+    // - Base 14 prints: ₹98 (₹7/each)
+    // - Next 14 prints (15-28): ₹6/each
+    // - Beyond 28 (29-56): ₹5/each (₹280 for full 56 pack!)
+    const tier1 = Math.min(qty, 14) * 7;
+    const tier2 = qty > 14 ? Math.min(qty - 14, 14) * 6 : 0;
+    const tier3 = qty > 28 ? (qty - 28) * 5 : 0;
+    return tier1 + tier2 + tier3;
+  }
+  if (typeId === 'medium' || typeId === 'large') {
+    // Medium Polaroids Tiered Pricing (Classic 2.5" × 3.5" · 63 × 88 mm):
+    // - First 4 polaroids (1-4): ₹29 per unit (Base 4 = ₹116)
+    // - 5th to 9th: ₹24 per unit
+    const tier1 = Math.min(qty, 4) * 29;
+    const tier2 = qty > 4 ? (qty - 4) * 24 : 0;
     return tier1 + tier2;
   }
-  // Small (Mini) Polaroids Tiered Pricing:
-  // - First 7 polaroids: ₹19 per unit
-  // - 8th & 9th (next 2): ₹17 per unit
-  // - 10th+ (next 3 and beyond): ₹13 per unit
-  const tier1 = Math.min(qty, 7) * 19;
-  const tier2 = qty > 7 ? Math.min(qty - 7, 2) * 17 : 0;
+  // Small / Mini Polaroids Tiered Pricing (Wallet 2.1" × 2.5" · 62 × 68 mm):
+  // - First 6 polaroids: ₹19 per unit
+  // - 7th to 9th: ₹17 per unit
+  // - 10th to 12th: ₹13 per unit
+  const tier1 = Math.min(qty, 6) * 19;
+  const tier2 = qty > 6 ? Math.min(qty - 6, 3) * 17 : 0;
   const tier3 = qty > 9 ? (qty - 9) * 13 : 0;
   return tier1 + tier2 + tier3;
 }
@@ -24,38 +34,55 @@ export function calculatePolaroidPrice(typeId, qty) {
 /* ---- Polaroid type definitions ---- */
 const POLAROID_TYPES = [
   {
-    id: 'large',
-    name: 'Large Polaroid',
-    emoji: '🖼️',
-    pricePerUnit: 39,
-    minQty: 4,
-    maxQty: 6,
-    dimensions: '3.5" × 4.2"',
-    shortDim: 'Classic Polaroid size',
-    description: 'The classic full-size Polaroid. Bold, wall-worthy prints perfect for display and gifting.',
-    bestFor: ['Wall displays', 'Gift framing', 'Graduation memories', 'Trip photos'],
-    accentColor: '#ec4899',
-    gradFrom: 'rgba(236,72,153,0.18)',
-    gradTo: 'rgba(139,92,246,0.06)',
-    previewScale: 1.0,
-    sampleSrc: 'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?w=400&q=80',
+    id: 'nano',
+    name: 'Nano Phone Case',
+    emoji: '📱',
+    pricePerUnit: 7,
+    minQty: 14,
+    maxQty: 56,
+    dimensions: '1.0" × 1.25" · 25 × 32 mm',
+    shortDim: 'DIY Phone Case Size',
+    description: 'Cute miniature prints made specifically to fit 4 to 6 photos inside your transparent phone back cover.',
+    bestFor: ['Phone case collage', 'Keychain inserts', 'Mini journal', 'Wallet corners'],
+    accentColor: '#f43f5e',
+    gradFrom: 'rgba(244,63,94,0.18)',
+    gradTo: 'rgba(236,72,153,0.06)',
+    previewScale: 0.45,
+    sampleSrc: 'https://images.unsplash.com/photo-1516912481808-3406841bd33c?w=400&q=80',
   },
   {
     id: 'mini',
     name: 'Mini Polaroid',
     emoji: '🤏',
     pricePerUnit: 19,
-    minQty: 7,
+    minQty: 6,
     maxQty: 12,
-    dimensions: '2.1" × 2.5"',
+    dimensions: '2.1" × 2.5" · 62 × 68 mm',
     shortDim: 'Wallet / Pocket size',
-    description: 'Compact mini prints — perfect for scrapbooks, wallets, and decorating your phone case or notebook.',
-    bestFor: ['Scrapbooks', 'Wallet photo', 'Notebook decor', 'Phone case'],
+    description: 'Compact wallet-size prints — ideal for scrapbooks, study desks, and pocket gifting.',
+    bestFor: ['Scrapbooks', 'Wallet photo', 'Fridge magnets', 'Pocket gifting'],
     accentColor: '#8b5cf6',
     gradFrom: 'rgba(139,92,246,0.18)',
     gradTo: 'rgba(6,182,212,0.06)',
     previewScale: 0.58,
     sampleSrc: 'https://images.unsplash.com/photo-1516912481808-3406841bd33c?w=400&q=80',
+  },
+  {
+    id: 'medium',
+    name: 'Medium Polaroid',
+    emoji: '📐',
+    pricePerUnit: 29,
+    minQty: 4,
+    maxQty: 9,
+    dimensions: '2.5" × 3.5" · 63 × 88 mm',
+    shortDim: 'Classic Display size',
+    description: 'Classic display Polaroid with +31% larger photo area. Bold, wall-worthy prints perfect for room decor.',
+    bestFor: ['Wall displays', 'Gift framing', 'Graduation memories', 'Room decor'],
+    accentColor: '#06b6d4',
+    gradFrom: 'rgba(6,182,212,0.18)',
+    gradTo: 'rgba(59,130,246,0.06)',
+    previewScale: 0.85,
+    sampleSrc: 'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?w=400&q=80',
   }
 ];
 
@@ -185,10 +212,10 @@ function QuantityModal({ type, onConfirm, onClose }) {
             }}>
               <div style={{
                 background: '#fff',
-                padding: type.id === 'large' ? '8px 8px 26px 8px' : '6px 6px 18px 6px',
+                padding: (type.id === 'medium' || type.id === 'large') ? '8px 8px 26px 8px' : type.id === 'nano' ? '5px 5px 14px 5px' : '6px 6px 18px 6px',
                 borderRadius: 4,
                 boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
-                width: type.id === 'large' ? 100 : 70,
+                width: (type.id === 'medium' || type.id === 'large') ? 100 : type.id === 'nano' ? 56 : 72,
                 animation: 'float 4s ease-in-out infinite',
                 position: 'relative'
               }}>
@@ -200,10 +227,10 @@ function QuantityModal({ type, onConfirm, onClose }) {
                 />
                 <div style={{
                   position: 'absolute',
-                  bottom: type.id === 'large' ? 6 : 4,
+                  bottom: (type.id === 'medium' || type.id === 'large') ? 6 : 4,
                   left: 0, right: 0,
                   textAlign: 'center',
-                  fontSize: type.id === 'large' ? '0.48rem' : '0.4rem',
+                  fontSize: (type.id === 'medium' || type.id === 'large') ? '0.48rem' : '0.38rem',
                   fontFamily: 'Outfit, sans-serif',
                   fontWeight: 700, color: '#475569'
                 }}>✨ Your Memory</div>
@@ -330,7 +357,7 @@ function QuantityModal({ type, onConfirm, onClose }) {
               style={{
                 width: '100%', padding: '14px',
                 borderRadius: 12, border: 'none',
-                background: `linear-gradient(135deg, ${type.accentColor}, ${type.id === 'large' ? '#8b5cf6' : '#06b6d4'})`,
+                background: `linear-gradient(135deg, ${type.accentColor}, ${type.id === 'medium' || type.id === 'large' ? '#8b5cf6' : type.id === 'nano' ? '#f43f5e' : '#06b6d4'})`,
                 color: '#fff', fontFamily: 'Outfit, sans-serif',
                 fontWeight: 900, fontSize: '0.95rem',
                 cursor: 'pointer',
@@ -426,8 +453,8 @@ export default function Stage1Catalog({ orderConfig, setOrderConfig, onNext, cut
         </p>
       </div>
 
-      {/* 2 Type Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, marginBottom: 36 }}>
+      {/* 3 Type Cards */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 20, marginBottom: 36 }}>
         {POLAROID_TYPES.map((type, i) => {
           const isSelected = orderConfig?.type === type.id;
           return (
@@ -501,10 +528,10 @@ export default function Stage1Catalog({ orderConfig, setOrderConfig, onNext, cut
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 24 }}>
                   <div style={{
                     background: '#fff',
-                    padding: type.id === 'large' ? '8px 8px 28px 8px' : '6px 6px 20px 6px',
+                    padding: (type.id === 'medium' || type.id === 'large') ? '8px 8px 28px 8px' : type.id === 'nano' ? '5px 5px 16px 5px' : '6px 6px 20px 6px',
                     borderRadius: 4,
                     boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
-                    width: type.id === 'large' ? 100 : 66,
+                    width: (type.id === 'medium' || type.id === 'large') ? 95 : type.id === 'nano' ? 54 : 70,
                     transform: isSelected ? 'scale(1.06) rotate(-1deg)' : 'rotate(-2deg)'
                   }}>
                     <img
@@ -523,11 +550,11 @@ export default function Stage1Catalog({ orderConfig, setOrderConfig, onNext, cut
                 disabled={Boolean(cutoffInfo?.ordersPaused)}
                 style={{
                   width: '100%', padding: '14px',
-                  borderRadius: 14, border: 'none',
+                  borderRadius: 14,
                   background: cutoffInfo?.ordersPaused
                     ? 'rgba(239,68,68,0.12)'
                     : isSelected
-                      ? `linear-gradient(135deg, ${type.accentColor}, ${type.id === 'large' ? '#8b5cf6' : '#06b6d4'})`
+                      ? `linear-gradient(135deg, ${type.accentColor}, ${type.id === 'medium' || type.id === 'large' ? '#8b5cf6' : type.id === 'nano' ? '#f43f5e' : '#06b6d4'})`
                       : 'rgba(255,255,255,0.06)',
                   color: cutoffInfo?.ordersPaused ? '#f87171' : isSelected ? '#fff' : 'rgba(255,255,255,0.9)',
                   fontFamily: 'Outfit, sans-serif',
