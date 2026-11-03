@@ -274,16 +274,30 @@ app.post('/api/orders',
         return res.status(400).json({ error: `UTR ${cleanUtr} has already been recorded for order ${existingUtr.id}. If this is an error, please contact support.` });
       }
 
-      // 1. Upload payment screenshot → Cloudinary
-      const screenshotFile = files.paymentScreenshot[0];
-      const cloudinaryResult = await new Promise((resolve, reject) => {
-        const stream = cloudinary.uploader.upload_stream(
-          { folder: 'polaroid_shop/payment_screenshots', resource_type: 'image' },
-          (err, result) => err ? reject(err) : resolve(result)
-        );
-        stream.end(screenshotFile.buffer);
-      });
-      const screenshotCloudinaryUrl = cloudinaryResult.secure_url;
+      // 1. Upload payment screenshot → Cloudinary (with automatic fallback to base64 Data URI)
+      const screenshotFile = files.paymentScreenshot ? files.paymentScreenshot[0] : null;
+      let screenshotCloudinaryUrl = '';
+
+      if (screenshotFile) {
+        if (process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_CLOUD_NAME) {
+          try {
+            const cloudinaryResult = await new Promise((resolve, reject) => {
+              const stream = cloudinary.uploader.upload_stream(
+                { folder: 'polaroid_shop/payment_screenshots', resource_type: 'image' },
+                (err, result) => err ? reject(err) : resolve(result)
+              );
+              stream.end(screenshotFile.buffer);
+            });
+            screenshotCloudinaryUrl = cloudinaryResult.secure_url;
+          } catch (cloudErr) {
+            console.warn('Cloudinary upload warning:', cloudErr.message);
+            screenshotCloudinaryUrl = `data:${screenshotFile.mimetype || 'image/jpeg'};base64,${screenshotFile.buffer.toString('base64')}`;
+          }
+        } else {
+          // Cloudinary credentials not configured: store directly as data URI
+          screenshotCloudinaryUrl = `data:${screenshotFile.mimetype || 'image/jpeg'};base64,${screenshotFile.buffer.toString('base64')}`;
+        }
+      }
 
       // 2. Generate Single Authoritative Order ID
       const orderId = 'POL-' + Math.floor(100000 + Math.random() * 900000);

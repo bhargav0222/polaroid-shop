@@ -828,7 +828,7 @@ export default function AdminDashboard({ adminToken, onLogout }) {
                           {order.payment_screenshot && (
                             <button
                               onClick={() => {
-                                const src = (order.payment_screenshot?.startsWith('http') || order.payment_screenshot?.startsWith('/'))
+                                const src = (order.payment_screenshot?.startsWith('http') || order.payment_screenshot?.startsWith('/') || order.payment_screenshot?.startsWith('data:'))
                                   ? order.payment_screenshot
                                   : `/uploads/${order.payment_screenshot}`;
                                 setSelectedScreenshot(src);
